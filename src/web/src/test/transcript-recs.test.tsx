@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,7 +74,8 @@ describe("WEB-7: gợi ý cho bảng điểm tự nhập (§6.11)", () => {
     });
     expect(screen.getByText("Khối tự chọn đã đủ tín chỉ")).toBeInTheDocument();
     expect(screen.getByText("Vượt số tín chỉ tối đa")).toBeInTheDocument();
-    expect(screen.getByText(/cần hoàn thành Xác suất - Thống kê/)).toBeInTheDocument();
+    expect(screen.getByText("Tiên quyết còn thiếu")).toBeInTheDocument();
+    expect(screen.getByText("MAT2323", { selector: ".prerequisite-option .mono" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Quay lại sửa bảng điểm" })).toHaveAttribute(
       "href",
       `/bang-diem?uni=${UNI}&curriculum=${encodeURIComponent(CODE)}&ky=2`,
@@ -97,7 +98,8 @@ describe("WEB-7: gợi ý cho bảng điểm tự nhập (§6.11)", () => {
     );
     expect(await screen.findByText(/kịch bản giả định/)).toBeInTheDocument();
 
-    await user.click(screen.getAllByRole("button", { name: "Học kỳ này" })[0]);
+    const notSuggested = screen.getByRole("table", { name: "Đủ điều kiện nhưng không gợi ý", hidden: true });
+    await user.click(within(notSuggested).getAllByRole("button", { name: "Học kỳ này" })[0]);
     await waitFor(() =>
       expect(spy).toHaveBeenLastCalledWith(
         UNI,

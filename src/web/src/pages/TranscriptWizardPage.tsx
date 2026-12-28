@@ -16,13 +16,9 @@ const SEMESTER_OPTIONS = Array.from({ length: MAX_SEMESTERS + 1 }, (_, i) => i);
 export function TranscriptWizardPage({ client }: { client: ApiClient }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const picked = readChoice(params);
+  const choice = readChoice(params);
 
   const [universities, retryUniversities] = useApi((s) => client.universities(s), [client]);
-  // Chỉ có một trường thì chọn sẵn, đỡ một bước bấm.
-  const onlyUni =
-    universities.state === "ok" && universities.data.length === 1 ? universities.data[0].university_code : "";
-  const choice: WizardChoice = picked.uni ? picked : { ...picked, uni: onlyUni };
   const { uni, curriculum, semesters } = choice;
 
   const [curricula, retryCurricula] = useApi(uni ? (s) => client.curricula(uni, s) : null, [client, uni]);

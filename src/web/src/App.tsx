@@ -14,6 +14,7 @@ import { DataPolicyPage } from "./pages/DataPolicyPage";
 import { CatalogPage } from "./pages/CatalogPage";
 import { DataIssuesPage } from "./pages/DataIssuesPage";
 import { StudentPickerPage } from "./pages/StudentPickerPage";
+import { TranscriptSummaryPage } from "./pages/TranscriptSummaryPage";
 import { TranscriptEntryPage } from "./pages/TranscriptEntryPage";
 import { TranscriptRecommendationsPage } from "./pages/TranscriptRecommendationsPage";
 import { TranscriptWizardPage } from "./pages/TranscriptWizardPage";
@@ -42,9 +43,6 @@ export default function App({ client = defaultClient, accountClient = defaultAcc
             <h1 className="brand-title">Gợi ý học phần có giải thích</h1>
           </Link>
           <nav aria-label="Điều hướng chính" className="top-tools">
-            <NavLink to="/" end>
-              Tự nhập bảng điểm
-            </NavLink>
             {!import.meta.env.PROD && <NavLink to="/students">Sinh viên mẫu</NavLink>}
             <NavLink to="/catalog">Khung chương trình</NavLink>
             <NavLink to="/data-issues">Vấn đề dữ liệu</NavLink>
@@ -64,7 +62,7 @@ export default function App({ client = defaultClient, accountClient = defaultAcc
         <Routes>
           <Route path="/quan-tri" element={<RequireAccount><AdminPage /></RequireAccount>} />
           <Route path="/chinh-sach-du-lieu" element={<DataPolicyPage />} />
-          <Route path="/cua-toi/goi-y" element={<RequireAccount><StudyArea><MyRecommendationsPage /></StudyArea></RequireAccount>} />
+          <Route path="/cua-toi/goi-y" element={<RequireAccount><StudyArea><MyRecommendationsPage client={client} /></StudyArea></RequireAccount>} />
           <Route path="/cua-toi/ke-hoach" element={<RequireAccount><StudyArea><MyPlanPage client={client} /></StudyArea></RequireAccount>} />
           <Route path="/dang-nhap" element={<LoginPage />} />
           <Route path="/dang-ky" element={<LoginPage register />} />
@@ -73,6 +71,7 @@ export default function App({ client = defaultClient, accountClient = defaultAcc
           <Route path="/cua-toi/tien-trinh" element={<RequireAccount><StudyArea><MyProgressPage client={client} /></StudyArea></RequireAccount>} />
           <Route path="/" element={<TranscriptWizardPage client={client} />} />
           <Route path="/bang-diem" element={<TranscriptEntryPage client={client} />} />
+          <Route path="/tom-tat" element={<TranscriptSummaryPage client={client} />} />
           <Route path="/goi-y" element={<TranscriptRecommendationsPage client={client} />} />
           {!import.meta.env.PROD && <>
           <Route path="/students" element={<StudentPickerPage client={client} />} />
@@ -102,15 +101,29 @@ export default function App({ client = defaultClient, accountClient = defaultAcc
       </main>
       <footer className="foot">
         <div className="foot-inner">
-          <span>AI-07 · Công cụ hỗ trợ lập kế hoạch học tập, không phải hệ thống chính thức của trường.</span>
-          <Link to="/chinh-sach-du-lieu">Chính sách dữ liệu</Link>
-          {/* §6.1: hiện algorithm_version để truy được nguyên nhân khi kết quả gợi ý thay đổi. */}
-          {meta.state === "ok" && (
-            <span className="mono" data-testid="meta">
-              API {meta.data.api_version} · thuật toán {meta.data.algorithm} {meta.data.algorithm_version} · học kỳ mặc
-              định {meta.data.default_term}
-            </span>
-          )}
+          <div className="foot-grid">
+            <div className="foot-about">
+              <p className="foot-title">Gợi ý học phần có giải thích</p>
+              <p>Xem tiến độ học tập và lên kế hoạch kỳ tới dựa trên bảng điểm của bạn.</p>
+            </div>
+            <nav aria-labelledby="foot-study">
+              <h2 id="foot-study">Công cụ học tập</h2>
+              <ul>
+                <li><Link to="/">Bắt đầu nhập bảng điểm</Link></li>
+                <li><Link to="/catalog">Tra cứu chương trình đào tạo</Link></li>
+              </ul>
+            </nav>
+            <nav aria-labelledby="foot-data">
+              <h2 id="foot-data">Thông tin dữ liệu</h2>
+              <ul>
+                <li><Link to="/chinh-sach-du-lieu">Chính sách dữ liệu</Link></li>
+                <li><Link to="/data-issues">Xem các vấn đề dữ liệu</Link></li>
+              </ul>
+            </nav>
+          </div>
+          <div className="foot-bottom">
+            <span><strong>Dự án AI-07</strong> · Công cụ hỗ trợ học tập độc lập</span>
+          </div>
         </div>
       </footer>
     </div></AccountProvider>

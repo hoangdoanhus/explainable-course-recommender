@@ -236,10 +236,8 @@ function SavedEditor({ client, stored, refresh }: { client: ApiClient; stored: S
       }} /></label>
     } persistence={{
       initial,
-      onSemestersChange: setSemesters,
       save: async (body) => {
-        await api.saveTranscript(body); setNotice("Đã lưu bảng điểm."); await refresh();
-        return api.progress();
+        await api.saveTranscript(body); await refresh();
       },
     }} />
   </>;

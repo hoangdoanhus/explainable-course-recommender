@@ -97,13 +97,12 @@ describe("WEB-2: trạng thái học phần (§6.5)", () => {
 });
 
 describe("WEB-3: gợi ý (§6.6)", () => {
-  it("render đúng ví dụ §6.6, giữ thứ tự server, hiện tổng đóng góp cạnh score", async () => {
+  it("render đúng ví dụ §6.6, giữ thứ tự server, chỉ hiện lý do bằng lời", async () => {
     renderAt(`${base}/recommendations`);
     await screen.findByText("Lập trình cơ bản");
     const recs = document.querySelectorAll(".rec");
     expect([...recs].map((r) => r.querySelector(".rec-title .mono")?.textContent)).toEqual(["MAT2505", "MAT2323"]);
-    expect(recs[0]).toHaveTextContent("5,7083");
-    expect(recs[0]).toHaveTextContent("= tổng đóng góp 5,7083");
+    expect(recs[0]).not.toHaveTextContent("5,7083");
     // lý do động: 4 lý do ở môn 1, 3 lý do ở môn 2, không có ô cố định 6 tiêu chí
     expect(recs[0].querySelectorAll(".reasons > li")).toHaveLength(4);
     expect(recs[1].querySelectorAll(".reasons > li")).toHaveLength(3);
@@ -112,19 +111,12 @@ describe("WEB-3: gợi ý (§6.6)", () => {
     expect(screen.getByText(/Chưa học được Học máy/)).toBeInTheDocument();
   });
 
-  it("score lệch tổng đóng góp thì cảnh báo", async () => {
-    const r = structuredClone(recommendations) as Recommendations;
-    r.items![0].score = 9;
-    renderAt(`${base}/recommendations`, client({ recommendations: async () => r }));
-    expect(await screen.findByText(/khác điểm 9/)).toBeInTheDocument();
-  });
-
   it("môn không có lý do nào không làm vỡ UI", async () => {
     const r = structuredClone(recommendations) as Recommendations;
     r.items![1].reasons = [];
     r.items![1].score = 0;
     renderAt(`${base}/recommendations`, client({ recommendations: async () => r }));
-    expect(await screen.findByText("Không có lý do nào góp điểm cho môn này.")).toBeInTheDocument();
+    expect(await screen.findByText("Chưa có giải thích cho môn này.")).toBeInTheDocument();
   });
 
   it("đổi trọng số và giả định thì gửi POST; what_if hiện cảnh báo kịch bản giả định", async () => {
@@ -141,6 +133,7 @@ describe("WEB-3: gợi ý (§6.6)", () => {
     );
     await screen.findByText("Lập trình cơ bản");
     await userEvent.click(screen.getByRole("button", { name: "+ Thêm giả định" }));
+    await userEvent.click(screen.getByRole("button", { name: "Đưa môn cần học lại xuống" }));
     await userEvent.selectOptions(screen.getByLabelText("Môn giả định"), "MAT2505");
     await userEvent.type(screen.getByLabelText("Điểm giả định"), "6");
     await userEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
@@ -151,7 +144,7 @@ describe("WEB-3: gợi ý (§6.6)", () => {
       skip: [],
       swap: [],
     });
-    expect(bodies[0]).not.toHaveProperty("weights");
+    expect(bodies[0]).toHaveProperty("weights.outstanding_retake", 2);
   });
 
   it("422 hiện được trường nào sai từ details.fields", async () => {

@@ -17,7 +17,7 @@ const STEPS = [
   [
     IconSparkle,
     "Nhận gợi ý có giải thích",
-    "Mỗi môn kèm lý do và mức đóng góp vào điểm, có thể chỉnh trọng số và thử giả định.",
+    "Xem lý do gợi ý từng môn, chọn mức ưu tiên và thử các giả định.",
   ],
   [IconCalendar, "Lập kế hoạch học kỳ", "Chọn môn, hệ thống kiểm tra tiên quyết và trần tín chỉ ngay."],
 ] as const;

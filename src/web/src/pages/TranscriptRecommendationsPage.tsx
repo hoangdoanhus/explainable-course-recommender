@@ -1,14 +1,14 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ApiError, type ApiClient } from "../api/client";
-import { WEIGHT_KEYS } from "../api/schema";
-import type { NotSelected, TranscriptRecommendationBody, TranscriptRecommendations } from "../api/transcript";
+import type { TranscriptRecommendationBody, TranscriptRecommendations } from "../api/transcript";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { IconSliders } from "../components/Icons";
-import { Prerequisites } from "../components/Prerequisites";
-import { ReasonList, ScoreCheck, reasonLabel } from "../components/ReasonList";
-import { vn } from "../lib/format";
+import { RepeatCourses } from "../components/RepeatCourses";
+import { ReasonList } from "../components/ReasonList";
+import { PriorityOrder, priorityWeights, transcriptPriorities, type Priority } from "../components/PriorityOrder";
 import { StatusBadge } from "../lib/status";
+import { B1_LABEL, b1Codes, collapseB1 } from "../lib/b1";
 import { clampDraft, fieldTarget, incompleteRows, loadDraft, toBody } from "../lib/transcriptDraft";
 import { useApi } from "../lib/useApi";
 import { choiceQuery, isComplete, readChoice } from "../lib/wizard";
@@ -19,9 +19,6 @@ type Options = Omit<TranscriptRecommendationBody, "semesters_completed" | "resul
   include: string[];
 };
 
-/** §6.11 quy định 10: v1 không bao giờ trả lý do `interest` ở endpoint này, nên không cho chỉnh. */
-const WEIGHTS = WEIGHT_KEYS.filter((k) => k !== "interest");
-
 const NOT_SELECTED_LABEL: Record<string, string> = {
   skipped: "Bạn để lại kỳ sau",
   block_full: "Khối tự chọn đã đủ tín chỉ",
@@ -29,7 +26,7 @@ const NOT_SELECTED_LABEL: Record<string, string> = {
 };
 
 /**
- * Bước 5 (WEB-7, #39): gợi ý kỳ kế tiếp cho bảng điểm tự nhập (§6.11). Bảng điểm lấy từ bản nháp
+ * Bước 6 (WEB-7, #39): gợi ý kỳ kế tiếp cho bảng điểm tự nhập (§6.11). Bảng điểm lấy từ bản nháp
  * của bước 4; màn này chỉ thêm khoảng tín chỉ, trọng số, `skip` và `include`. Mọi thứ hạng, điểm,
  * lý do và câu chữ đến từ server.
  */
@@ -68,6 +65,11 @@ function TranscriptRecs({
     return { transcript: toBody(draft, list.data.courses, semesters), missing: incompleteRows(draft) };
   }, [list, uni, curriculum, semesters]);
 
+  const [progress, retryProgress] = useApi(
+    transcript ? (signal) => client.transcript(uni, curriculum, transcript.body, signal) : null,
+    [client, uni, curriculum, transcript],
+  );
+
   const [opts, setOpts] = useState<Options>({ skip: [], include: [] });
   const [result, retry] = useApi(
     transcript ? (s) => client.recommendTranscript(uni, curriculum, { ...transcript.body, ...opts }, s) : null,
@@ -76,8 +78,7 @@ function TranscriptRecs({
 
   const [minCredits, setMinCredits] = useState("");
   const [maxCredits, setMaxCredits] = useState("");
-  const [weights, setWeights] = useState<Record<string, number> | null>(null);
-  const shownWeights = weights ?? (result.state === "ok" ? result.data.weights : null);
+  const [priority, setPriority] = useState<Priority[] | null>(null);
 
   function apply(e: FormEvent) {
     e.preventDefault();
@@ -86,13 +87,13 @@ function TranscriptRecs({
       include,
       ...(minCredits.trim() ? { min_credits: Number(minCredits) } : {}),
       ...(maxCredits.trim() ? { max_credits: Number(maxCredits) } : {}),
-      ...(weights ? { weights } : {}),
+      ...(priority ? { weights: priorityWeights(priority) } : {}),
     }));
   }
   function reset() {
     setMinCredits("");
     setMaxCredits("");
-    setWeights(null);
+    setPriority(null);
     setOpts({ skip: [], include: [] });
   }
   // Một mã chỉ nằm ở một trong hai danh sách (§6.11), nên chuyển sang danh sách này thì bỏ khỏi danh sách kia.
@@ -113,23 +114,26 @@ function TranscriptRecs({
     }));
   const unset = (code: string) => setOpts((o) => without(o, code));
 
-  const names = new Map(list.state === "ok" ? list.data.courses.map((c) => [c.course_code, c.course_name]) : []);
+  const catalog = list.state === "ok" ? list.data.courses : [];
+  const languages = b1Codes(catalog);
+  const names = new Map(catalog.map((c) => [c.course_code, languages.has(c.course_code) ? B1_LABEL : c.course_name]));
   const query = choiceQuery({ uni, curriculum, semesters });
 
   return (
-    <div className="transcript">
+    <div className="transcript recommendation-step">
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Bước 5 · Gợi ý kỳ tới</h2>
+            <h2>Bước 6 · Gợi ý kỳ tới</h2>
             <p>
               <span className="mono">{curriculum}</span> · đã học {semesters} kỳ
               {transcript && ` · ${transcript.body.results.length} môn trong bảng điểm`}
             </p>
           </div>
-          <Link to={`/bang-diem${query}`} className="button-link">
-            Quay lại sửa bảng điểm
-          </Link>
+          <div className="head-actions">
+            <Link to={`/tom-tat${query}`} className="button-link">Tóm tắt bảng điểm</Link>
+            <Link to={`/bang-diem${query}`} className="button-link">Quay lại sửa bảng điểm</Link>
+          </div>
         </div>
         {list.state === "error" && <ErrorBanner error={list.error} onRetry={retryList} />}
         {missing.length > 0 && (
@@ -166,34 +170,9 @@ function TranscriptRecs({
               onChange={(e) => setMaxCredits(e.target.value)}
             />
           </label>
-          <fieldset>
-            <legend>Trọng số</legend>
-            {shownWeights ? (
-              WEIGHTS.map((k) => (
-                <label key={k} className="slider">
-                  <span>
-                    {reasonLabel(k)} <span className="mono">{vn(shownWeights[k] ?? 0, 2)}</span>
-                  </span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={5}
-                    step={0.25}
-                    value={shownWeights[k] ?? 0}
-                    onChange={(e) =>
-                      setWeights({
-                        ...shownWeights,
-                        [k]: Number(e.target.value),
-                      })
-                    }
-                  />
-                </label>
-              ))
-            ) : (
-              <p className="hint">Đang tải trọng số…</p>
-            )}
-          </fieldset>
-          <Chosen title="Chưa học kỳ này" codes={opts.skip} names={names} onRemove={unset} />
+          <PriorityOrder order={priority ?? transcriptPriorities} onChange={setPriority} />
+          <Chosen title="Chưa học kỳ này" codes={collapseB1(opts.skip.map((course_code) => ({ course_code })), languages).map((c) => c.course_code)}
+            names={names} onRemove={(code) => languages.has(code) ? languages.forEach(unset) : unset(code)} />
           <Chosen title="Chắc chắn học kỳ này" codes={opts.include} names={names} onRemove={unset} />
           <div className="row controls-actions">
             <button type="submit" className="primary">
@@ -218,7 +197,9 @@ function TranscriptRecs({
             <RecsError error={result.error} codes={transcript?.codes ?? []} opts={opts} onRetry={retry} back={query} />
           )}
           {result.state === "ok" && (
-            <Results data={result.data} include={opts.include} onSkip={skip} onInclude={include} onUnset={unset} />
+            <Results repeatCourses={<RepeatCourses progress={progress} retry={retryProgress} languages={languages}
+                include={opts.include} onInclude={include} onUnset={unset} />}
+              languages={languages} courseNames={names} data={result.data} include={opts.include} onSkip={skip} onInclude={include} onUnset={unset} />
           )}
         </div>
       </div>
@@ -302,27 +283,49 @@ function RecsError({
 /** Kết quả gợi ý dùng chung cho luồng dùng thử (§6.11 v1) và gợi ý của tài khoản (§6.10 v2): cùng một pipeline. */
 export function Results({
   data,
+  languages,
+  repeatCourses,
+  courseNames,
   include,
   onSkip,
   onInclude,
   onUnset,
 }: {
   data: TranscriptRecommendations;
+  languages: ReadonlySet<string>;
+  repeatCourses: ReactNode;
+  courseNames: ReadonlyMap<string, string>;
   include: string[];
   onSkip: (code: string) => void;
   onInclude: (code: string) => void;
   onUnset: (code: string) => void;
 }) {
-  const { items = [], not_selected = [], not_eligible = [], warnings = [] } = data;
-  const groups = useMemo(() => {
-    const m = new Map<string, NotSelected[]>();
-    for (const c of data.not_selected ?? []) m.set(c.reason, [...(m.get(c.reason) ?? []), c]);
-    return [...m];
-  }, [data.not_selected]);
+  const { warnings = [] } = data;
+  const items = collapseB1(data.items ?? [], languages);
+  const hasB1 = items.some((course) => languages.has(course.course_code));
+  const isOtherCourse = (course: { course_code: string }) => !languages.has(course.course_code);
+  const not_selected = collapseB1(
+    (data.not_selected ?? []).filter((course) => !hasB1 || isOtherCourse(course)), languages,
+  );
+  const b1Listed = hasB1 || not_selected.some((course) => languages.has(course.course_code));
+  const not_eligible = collapseB1(
+    (data.not_eligible ?? []).filter((course) =>
+      course.status !== "passed" && (!b1Listed || isOtherCourse(course))), languages,
+  );
+  const skipCourse = (code: string) => {
+    if (!languages.has(code)) return onSkip(code);
+    for (const course of [...(data.items ?? []), ...(data.not_selected ?? [])]) {
+      if (languages.has(course.course_code)) onSkip(course.course_code);
+    }
+  };
+  const resetCourse = (code: string) => {
+    if (!languages.has(code)) return onUnset(code);
+    for (const language of languages) onUnset(language);
+  };
   // Danh sách "chưa xếp" tự mở khi có môn để lại kỳ sau, và giữ nguyên trạng thái mở sau đó: đóng tự động ngay
   // lúc người dùng vừa bấm "Đưa lại vào gợi ý" trong chính danh sách này sẽ làm mất chỗ đang thao tác.
   const [foldOpen, setFoldOpen] = useState(false);
-  const hasSkipped = groups.some(([reason]) => reason === "skipped");
+  const hasSkipped = not_selected.some((course) => course.reason === "skipped");
 
   return (
     <>
@@ -356,109 +359,145 @@ export function Results({
           <p className="muted">Không có môn nào để gợi ý ở kỳ này.</p>
         ) : (
           // Giữ đúng thứ tự server trả về (§3.3).
-          <ol className="recs">
+          <ol className="recs compact-recs">
             {items.map((it) => (
               <li key={it.course_code} className="rec">
                 <div className="rec-head">
-                  <span className="rank">{it.rank}</span>
                   <div className="rec-title">
-                    <strong>{it.course_name}</strong> <span className="mono muted">{it.course_code}</span>
+                    <strong>{languages.has(it.course_code) ? B1_LABEL : it.course_name}</strong>{" "}
+                    {!languages.has(it.course_code) && <span className="mono muted">{it.course_code}</span>}
                     <div className="hint">
                       {it.credits} tín chỉ · khối {it.block_code} · <StatusBadge status={it.status} />
                       {include.includes(it.course_code) && " · bạn chọn học"}
                     </div>
                   </div>
-                  <div className="score-box">
-                    <span className="score">{vn(it.score, 2)}</span>
-                    <span className="score-label">điểm</span>
-                  </div>
                 </div>
-                {(it.reasons ?? []).length > 0 && (
-                  <ul className="reason-chips" aria-label={`Lý do gợi ý ${it.course_code}`}>
-                    {(it.reasons ?? []).map((r, i) => (
-                      <li key={`${r.code}-${i}`} className={`reason-${r.code}`}>
-                        {reasonLabel(r.code)} <span className="mono">+{vn(r.contribution, 2)}</span>
-                      </li>
-                    ))}
-                  </ul>
+                <details className="rec-why">
+                  <summary>Vì sao gợi ý môn này</summary>
+                  <ReasonList reasons={it.reasons ?? []} />
+                </details>
+                {include.includes(it.course_code) ? (
+                  <button type="button" className="ghost small" onClick={() => onUnset(it.course_code)}>
+                    Bỏ chọn học
+                  </button>
+                ) : (
+                  <button type="button" className="ghost small" onClick={() => skipCourse(it.course_code)}>
+                    Chưa học kỳ này
+                  </button>
                 )}
-                <div className="rec-foot">
-                  <details className="rec-why">
-                    <summary>Vì sao gợi ý môn này</summary>
-                    <ReasonList reasons={it.reasons ?? []} score={it.score} />
-                    <p className="hint">
-                      Điểm {vn(it.score, 4)} <ScoreCheck reasons={it.reasons ?? []} score={it.score} />
-                    </p>
-                  </details>
-                  {include.includes(it.course_code) ? (
-                    <button type="button" className="ghost small" onClick={() => onUnset(it.course_code)}>
-                      Bỏ chọn học
-                    </button>
-                  ) : (
-                    <button type="button" className="ghost small" onClick={() => onSkip(it.course_code)}>
-                      Chưa học kỳ này
-                    </button>
-                  )}
-                </div>
               </li>
             ))}
           </ol>
         )}
       </section>
 
+      {repeatCourses}
+
       <details className="panel fold" open={foldOpen || hasSkipped} onToggle={(e) => setFoldOpen(e.currentTarget.open)}>
         <summary>
-          <h2>Đủ điều kiện nhưng chưa xếp</h2>
+          <h2>Đủ điều kiện nhưng không gợi ý</h2>
           <span className="count">{not_selected.length}</span>
         </summary>
-        {not_selected.length === 0 && <p className="muted">Mọi môn đủ điều kiện đều đã có trong danh sách gợi ý.</p>}
-        {groups.map(([reason, list]) => (
-          <div key={reason} className="fold-group">
-            <h3>
-              {NOT_SELECTED_LABEL[reason] ?? reason} <span className="count">{list.length}</span>
-            </h3>
-            <ul className="course-list compact">
-              {list.map((c) => (
-                <li key={c.course_code}>
-                  <span>
-                    <span className="mono">{c.course_code}</span> {c.text}
-                  </span>
-                  {reason === "skipped" ? (
-                    <button type="button" className="ghost small" onClick={() => onUnset(c.course_code)}>
-                      Đưa lại vào gợi ý
-                    </button>
-                  ) : (
-                    <button type="button" className="secondary small" onClick={() => onInclude(c.course_code)}>
-                      Học kỳ này
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
+        {not_selected.length === 0 ? (
+          <p className="muted">Mọi môn đủ điều kiện đều đã có trong danh sách gợi ý.</p>
+        ) : (
+          <div className="recommendation-table">
+            <table className="table" aria-label="Đủ điều kiện nhưng không gợi ý">
+              <thead>
+                <tr>
+                  <th scope="col">Học phần</th>
+                  <th scope="col">Tín chỉ</th>
+                  <th scope="col">Lý do không gợi ý</th>
+                  <th scope="col">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {not_selected.map((course) => {
+                  const isB1 = languages.has(course.course_code);
+                  return (
+                    <tr key={course.course_code}>
+                      <th scope="row">
+                        <strong>{isB1 ? B1_LABEL : course.course_name}</strong>
+                        {!isB1 && <span className="mono muted">{course.course_code}</span>}
+                      </th>
+                      <td>{course.credits}</td>
+                      <td>{NOT_SELECTED_LABEL[course.reason] ?? course.text}</td>
+                      <td>
+                        <div className="unselected-actions">
+                          <button type="button" className="secondary small" onClick={() => onInclude(course.course_code)}>
+                            Học kỳ này
+                          </button>
+                          {course.reason === "skipped" && (
+                            <button type="button" className="ghost small" onClick={() => resetCourse(course.course_code)}>
+                              Đưa lại vào gợi ý
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        ))}
+        )}
       </details>
 
       <details className="panel fold">
         <summary>
-          <h2>Chưa đủ điều kiện hoặc đã đạt</h2>
+          <h2>Chưa đủ điều kiện học</h2>
           <span className="count">{not_eligible.length}</span>
         </summary>
-        <ul className="course-list compact">
-          {not_eligible.map((c) => (
-            <li key={c.course_code}>
-              <span>
-                <span className="mono">{c.course_code}</span> {c.text ?? c.course_name}
-                {c.missing_prerequisites && c.missing_prerequisites.length > 0 && (
-                  <span className="hint">
-                    {" "}
-                    · còn thiếu <Prerequisites groups={c.missing_prerequisites} />
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
+        {not_eligible.length === 0 ? (
+          <p className="muted">Không có môn nào trong mục này.</p>
+        ) : (
+          <div className="recommendation-table">
+            <table className="table" aria-label="Chưa đủ điều kiện học">
+              <thead>
+                <tr>
+                  <th scope="col">Học phần</th>
+                  <th scope="col">Tín chỉ</th>
+                  <th scope="col">Lý do chưa đủ điều kiện</th>
+                </tr>
+              </thead>
+              <tbody>
+                {not_eligible.map((course) => {
+                  const isB1 = languages.has(course.course_code);
+                  return (
+                    <tr key={course.course_code}>
+                      <th scope="row">
+                        <strong>{isB1 ? B1_LABEL : course.course_name}</strong>
+                        {!isB1 && <span className="mono muted">{course.course_code}</span>}
+                      </th>
+                      <td>{course.credits}</td>
+                      <td>
+                        {course.missing_prerequisites?.length ? (
+                          <div className="missing-requirements">
+                            <strong>Tiên quyết còn thiếu</strong>
+                            <ul>
+                              {course.missing_prerequisites.map((group, index) => (
+                                <li key={index}>
+                                  {group.length > 1 && <span className="hint">Đạt một trong các môn sau</span>}
+                                  {group.map((code, option) => (
+                                    <div className="prerequisite-option" key={code}>
+                                      {option > 0 && <span className="prerequisite-or">hoặc</span>}
+                                      <span className="mono">{code}</span>
+                                      {courseNames.has(code) && <span>{courseNames.get(code)}</span>}
+                                    </div>
+                                  ))}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : <StatusBadge status={course.status} />}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </details>
     </>
   );

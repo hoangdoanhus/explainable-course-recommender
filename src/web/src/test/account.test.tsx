@@ -87,15 +87,25 @@ describe("WEB-9 account flow", () => {
 });
 
 describe("WEB-10 saved transcript", () => {
-  it("JSON import changes semesters in the account editor without navigating to the public wizard", async () => {
-    const api = await prepared(); const save = vi.spyOn(api, "saveTranscript"); at("/cua-toi", api);
-    const input = await screen.findByLabelText("Nhập file JSON");
-    await userEvent.upload(input, new File([JSON.stringify(body)], "mock-transcript.json", { type: "application/json" }));
-    await waitFor(() => expect(screen.getByLabelText("Số kỳ đã hoàn thành trên tài khoản")).toHaveValue(1));
+  it("imports Excel scores in the account editor and saves them before opening progress", async () => {
+    const api = await prepared();
+    await api.saveTranscript({ semesters_completed: 1, results: [] });
+    const save = vi.spyOn(api, "saveTranscript");
+    at("/cua-toi", api);
+    const { writeTranscriptExcel } = await import("../lib/transcriptExcel");
+    const { courses } = await client.curriculumCourses("HUS", CODE);
+    const bytes = await writeTranscriptExcel(CODE, courses, 10, {
+      MAT2400: { semester: 1, score: "7.5", exempted: false },
+    });
+    const input = await screen.findByLabelText("Nhập file Excel");
+    await waitFor(() => expect(input).toBeEnabled());
+    await userEvent.upload(input, new File([bytes], "bang-diem.xlsx"));
+    expect(await screen.findByLabelText("Điểm MAT2400")).toHaveValue(7.5);
     expect(screen.getByTestId("location")).toHaveTextContent("/cua-toi");
     expect(save).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Lưu bảng điểm" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(body));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/cua-toi/tien-trinh"));
     expect(localStorage.length).toBe(0);
   });
   it("only uploads an existing local draft after consent;clears only that draft after successful save", async () => {

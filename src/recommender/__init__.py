@@ -30,7 +30,7 @@ from src.recommender.scoring import (
 from src.recommender.selection import pick_items, pick_within_credits
 from src.recommender.whatif import apply_assumptions, check_choices, check_window_choices
 from src.rules.plan import credits_to_graduate, term_credits
-from src.rules.status import course_status_details, elective_credits_passed
+from src.rules.status import course_status_details, elective_credits_passed, improvement_courses
 
 # Tầng API đọc hai hằng số này cho GET /v1/meta (mục 6.1).
 ALGORITHM = "rule_based_weighted"
@@ -306,6 +306,9 @@ def recommend(repo, student, k=5, weights=None, assumptions=None, term_code=None
         student = apply_assumptions(student, assumptions, set(courses["course_code"]), grading["max_score"],
                                     _attempt_term(repo, student["university_code"], term["term_code"]))
     details = course_status_details(repo, student)
+    improvements = improvement_courses(student).intersection(include or []) if window is not None else set()
+    for code in improvements.intersection(details):
+        details[code] = {"status": "eligible"}
     statuses = {code: detail["status"] for code, detail in details.items()}
     if window is None:
         removed, chosen = check_choices(skip or [], swap or [], statuses, RECOMMENDABLE_STATUSES, k)
@@ -348,8 +351,11 @@ def recommend(repo, student, k=5, weights=None, assumptions=None, term_code=None
     blocks = repo.elective_blocks(curriculum_code).set_index("block_code")
     required = blocks["required_credits"].to_dict()
     taken, open_courses = _elective_progress(courses, student)
-    ranked = [(item, course.elective_block if isinstance(course.elective_block, str) else None)
-              for item, course in candidates]
+    ranked = [
+        (item, course.elective_block
+         if course.course_code not in improvements and isinstance(course.elective_block, str) else None)
+        for item, course in candidates
+    ]
     candidate_count = sum(state in RECOMMENDABLE_STATUSES for state in statuses.values())
     if window is None:
         items = pick_items(ranked, k, required, taken, open_courses, chosen)

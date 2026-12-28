@@ -99,6 +99,7 @@ def evaluate_plan_check(
         course_codes,
         min_credits=resolved_min,
         max_credits=resolved_max,
+        allow_improvement=True,
     )
 
     courses_by_code: dict[str, dict[str, Any]] = {

@@ -76,34 +76,26 @@ beforeEach(() => localStorage.clear());
 afterEach(() => vi.restoreAllMocks());
 
 describe("WEB-6: nhập bảng điểm", () => {
-  it("nhóm môn theo kỳ dự kiến; môn không có kỳ dự kiến xuống cuối", async () => {
+  it("nhóm môn theo khối và giữ thứ tự khung chương trình", async () => {
     renderAt(2);
     await screen.findByText("Triết học Mác - Lênin");
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
-    expect(headings).toEqual(["Kỳ 1", "Kỳ 2", "Kỳ 3", "Chưa xếp kỳ"]);
+    expect(headings).toEqual(["I.1 · Khối kiến thức chung", "I.2 · Ngoại ngữ B1 (chọn tối đa 1)"]);
   });
 
-  it("điền sẵn kỳ 1..N tick đúng môn, kỳ học = kỳ dự kiến; bỏ tick được từng môn", async () => {
+  it("keeps manual course selection and updates the totals", async () => {
     renderAt(2);
-    await userEvent.click(await screen.findByRole("button", { name: "Điền các môn kỳ 1–2" }));
-    for (const code of ["PHI1006", "MAT2400", "FLF1107", "FLF1307"]) expect(pick(code)).toBeChecked();
+    await screen.findByText(COURSES[0].course_name);
+    expect(screen.queryByRole("button", { name: /Điền các môn kỳ/ })).toBeNull();
+    for (const code of ["PHI1006", "MAT2400", "FLF1107"]) await userEvent.click(pick(code));
     expect(pick("MAT2505")).not.toBeChecked();
     expect(pick("HUS9999")).not.toBeChecked();
-    expect(screen.getByLabelText("Kỳ học FLF1107")).toHaveValue("2");
-    expect(screen.getByLabelText("Kỳ học PHI1006")).toHaveValue("1");
+    expect(screen.queryByLabelText("Kỳ học FLF1107")).toBeNull();
+    expect(screen.queryByLabelText("Miễn PHI1006")).toBeNull();
 
-    await userEvent.click(pick("FLF1307"));
+    expect(pick("FLF1307")).toBeDisabled();
     expect(pick("FLF1307")).not.toBeChecked();
     expect(screen.getByText(/Đã chọn/).textContent).toBe("Đã chọn 3 môn · 12 tín chỉ");
-  });
-
-  it("khối tự chọn hiện số tín chỉ đã chọn, không tự quyết đạt hay trượt", async () => {
-    renderAt(2);
-    const progress = await screen.findByRole("list", { name: "Khối tự chọn" });
-    expect(progress).toHaveTextContent("đã chọn 0 / cần 5 tín chỉ");
-    await userEvent.click(pick("FLF1107"));
-    await userEvent.click(pick("FLF1307"));
-    expect(progress).toHaveTextContent("đã chọn 10 / cần 5 tín chỉ");
   });
 
   it("tìm theo mã hoặc tên và lọc theo khối", async () => {
@@ -121,13 +113,14 @@ describe("WEB-6: nhập bảng điểm", () => {
   it("môn đã tick mà chưa có điểm thì không gửi, đánh dấu đúng ô", async () => {
     const transcript = vi.fn(createMockClient().transcript);
     renderAt(2, client({ transcript }));
-    await userEvent.click(await screen.findByRole("button", { name: "Điền các môn kỳ 1–2" }));
+    await screen.findByText(COURSES[0].course_name);
+    for (const code of ["PHI1006", "MAT2400", "FLF1107"]) await userEvent.click(pick(code));
     await userEvent.type(screen.getByLabelText("Điểm PHI1006"), "7.5");
     await userEvent.click(screen.getByRole("button", { name: "Xem tóm tắt" }));
     expect(transcript).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Điểm MAT2400")).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText("Điểm PHI1006")).not.toHaveAttribute("aria-invalid");
-    expect(screen.getByText(/Còn 3 môn đã chọn nhưng chưa có điểm/)).toBeInTheDocument();
+    expect(screen.getByText(/Còn 2 môn đã chọn nhưng chưa có điểm/)).toBeInTheDocument();
   });
 
   it("gửi đúng body §6.10 (điểm, Miễn, kỳ học) và hiện tóm tắt từ server", async () => {
@@ -137,10 +130,9 @@ describe("WEB-6: nhập bảng điểm", () => {
     await userEvent.click(pick("MAT2400"));
     await userEvent.type(screen.getByLabelText("Điểm MAT2400"), "3");
     await userEvent.click(pick("PHI1006"));
-    await userEvent.click(screen.getByLabelText("Miễn PHI1006"));
+    await userEvent.type(screen.getByLabelText("Điểm PHI1006"), "7");
     await userEvent.click(pick("FLF1107"));
     await userEvent.type(screen.getByLabelText("Điểm FLF1107"), "8.25");
-    await userEvent.selectOptions(screen.getByLabelText("Kỳ học FLF1107"), "1");
     await userEvent.click(screen.getByRole("button", { name: "Xem tóm tắt" }));
 
     expect(transcript).toHaveBeenCalledOnce();
@@ -149,9 +141,9 @@ describe("WEB-6: nhập bảng điểm", () => {
     expect(body).toEqual<TranscriptBody>({
       semesters_completed: 2,
       results: [
-        { course_code: "PHI1006", semester: 1, exempted: true },
+        { course_code: "PHI1006", semester: 1, score: 7 },
         { course_code: "MAT2400", semester: 1, score: 3 },
-        { course_code: "FLF1107", semester: 1, score: 8.25 },
+        { course_code: "FLF1107", semester: 2, score: 8.25 },
       ],
     });
 
@@ -162,8 +154,10 @@ describe("WEB-6: nhập bảng điểm", () => {
     expect(summary).toHaveTextContent("34 / 129");
     expect(summary).toHaveTextContent("2,76");
     expect(summary).toHaveTextContent("Kỳ tới: kỳ 3");
-    expect(within(summary).getByText("MAT2505")).toBeInTheDocument();
-    expect(summary).toHaveTextContent("Cần học lại Lập trình cơ bản: bạn chưa đạt môn này ở kỳ 2 (điểm 3,0).");
+    expect(within(summary).getAllByText("MAT2505")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Xem tóm tắt" })).toBeNull();
+    expect(summary).toHaveTextContent("Môn cần học lại");
+    expect(summary).toHaveTextContent("Bước 6 · Xem gợi ý");
   });
 
   it("lỗi 422 đánh dấu đúng ô theo details.fields (results[1].score là dòng thứ hai)", async () => {
@@ -185,7 +179,7 @@ describe("WEB-6: nhập bảng điểm", () => {
 
     expect(await screen.findByText("Điểm phải trong [0, 10].")).toBeInTheDocument();
     expect(screen.getByLabelText("Điểm MAT2400")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByLabelText("Kỳ học PHI1006")).toHaveAttribute("aria-invalid", "true");
+    expect(within(row("PHI1006")).getByRole("alert")).toHaveTextContent("Kỳ học phải");
     expect(screen.getByLabelText("Điểm PHI1006")).not.toHaveAttribute("aria-invalid");
     expect(within(row("MAT2400")).getByRole("alert")).toHaveTextContent("Điểm phải trong [0, 10].");
   });
@@ -214,59 +208,36 @@ describe("WEB-6: nhập bảng điểm", () => {
   });
 });
 
-describe("WEB-8: xuất và nhập file JSON", () => {
-  const file = (data: unknown) =>
-    new File([JSON.stringify(data)], "bang-diem.json", {
-      type: "application/json",
+describe("Nhập và xuất bảng điểm Excel", () => {
+  async function file(score: string, curriculumCode = CODE) {
+    const { writeTranscriptExcel } = await import("../lib/transcriptExcel");
+    const bytes = await writeTranscriptExcel(curriculumCode, COURSES, 10, {
+      PHI1006: { semester: 1, exempted: false, score },
     });
+    return new File([bytes], "bang-diem.xlsx");
+  }
 
-  it("nhập file mẫu của test/fixtures/transcripts: tick đúng môn và chuyển sang số kỳ trong file", async () => {
-    const user = userEvent.setup();
+  it("điền điểm Excel và giữ các môn đã nhập ngoài file", async () => {
     renderAt(2);
-    await screen.findByText("Triết học Mác - Lênin");
-    await user.upload(screen.getByLabelText("Nhập file JSON"), file(namNhat));
-    expect(await screen.findByRole("button", { name: "Điền các môn kỳ 1" })).toBeInTheDocument();
-    expect(screen.getByText(/Đã chọn/)).toHaveTextContent(`Đã chọn ${namNhat.request.results.length} môn`);
+    await screen.findByText(COURSES[0].course_name);
+    await userEvent.click(pick("MAT2400"));
+    await userEvent.type(screen.getByLabelText("Điểm MAT2400"), "6");
+    await userEvent.upload(screen.getByLabelText("Nhập file Excel"), await file("8,25"));
+    expect(await screen.findByLabelText("Điểm PHI1006")).toHaveValue(8.25);
+    expect(screen.getByLabelText("Điểm MAT2400")).toHaveValue(6);
   });
 
-  it("từ chối file của khung khác hoặc sai dạng, giữ nguyên bản nháp", async () => {
-    const user = userEvent.setup();
+  it("báo lỗi sai khung hoặc điểm ngoài thang và giữ nguyên điểm đã nhập", async () => {
     renderAt(2);
-    await screen.findByText("Triết học Mác - Lênin");
-    await user.upload(
-      screen.getByLabelText("Nhập file JSON"),
-      file({ ...namNhat, curriculum_code: "HUS-7460108-2022" }),
-    );
-    expect(await screen.findByRole("alert")).toHaveTextContent("khung HUS-7460108-2022");
-    await user.upload(screen.getByLabelText("Nhập file JSON"), file({ semesters_completed: 40, results: [] }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("semesters_completed");
-    expect(screen.getByText(/Đã chọn/)).toHaveTextContent("Đã chọn 0 môn");
-  });
-
-  it("xuất file là body §6.10 theo thứ tự khung", async () => {
-    const user = userEvent.setup();
-    let blob: Blob | undefined;
-    URL.createObjectURL = vi.fn((b: Blob) => {
-      blob = b;
-      return "blob:x";
-    });
-    URL.revokeObjectURL = vi.fn();
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    renderAt(1);
-    await screen.findByText("Triết học Mác - Lênin");
-    await user.click(pick("MAT2400"));
-    await user.click(screen.getByLabelText("Miễn MAT2400"));
-    await user.click(screen.getByRole("button", { name: "Xuất file JSON" }));
-    expect(click).toHaveBeenCalled();
-    const text = await new Promise<string>((ok) => {
-      const reader = new FileReader();
-      reader.onload = () => ok(String(reader.result));
-      reader.readAsText(blob!);
-    });
-    expect(JSON.parse(text)).toEqual({
-      semesters_completed: 1,
-      results: [{ course_code: "MAT2400", semester: 1, exempted: true }],
-    });
+    await screen.findByText(COURSES[0].course_name);
+    await userEvent.click(pick("PHI1006"));
+    await userEvent.type(screen.getByLabelText("Điểm PHI1006"), "7");
+    const input = screen.getByLabelText("Nhập file Excel");
+    await userEvent.upload(input, await file("8", "HUS-7460108-2022"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("khác với khung đang chọn");
+    await userEvent.upload(input, await file("11"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Dòng 4 (PHI1006)");
+    expect(screen.getByLabelText("Điểm PHI1006")).toHaveValue(7);
   });
 });
 
@@ -280,11 +251,11 @@ describe("bản nháp không mất khi đổi số kỳ", () => {
       JSON.stringify({ semesters_completed: 6, results: [{ course_code: "PHI1006", semester: 5, score: 8 }] }),
     );
     const three = renderAt(3);
-    expect(await screen.findByLabelText("Kỳ học PHI1006")).toHaveValue("3");
+    expect(await screen.findByLabelText("Điểm PHI1006")).toHaveValue(8);
     three.unmount();
     expect(stored()).toEqual([{ course_code: "PHI1006", semester: 5, score: 8 }]);
     renderAt(6);
-    expect(await screen.findByLabelText("Kỳ học PHI1006")).toHaveValue("5");
+    expect(await screen.findByLabelText("Điểm PHI1006")).toHaveValue(8);
   });
 
   it("ky=0 không xoá bản nháp đã lưu", async () => {

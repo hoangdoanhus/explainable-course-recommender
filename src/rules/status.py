@@ -105,6 +105,15 @@ def _status_data(
     return courses, statuses, block_details
 
 
+def improvement_courses(student: pd.Series | Mapping[str, Any]) -> set[str]:
+    """Các môn đã đạt với điểm chữ gần nhất thuộc diện học cải thiện."""
+    latest = student.get("latest_attempts", {}) or {}
+    return {
+        code for code in student["passed_courses"]
+        if latest.get(code, {}).get("letter_grade") in {"D", "D+"}
+    }
+
+
 def course_status_details(repo: Any, student: pd.Series | Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     """Trả trạng thái và thông tin giải thích cho từng học phần trong khung."""
     courses, statuses, blocks = _status_data(repo, student)

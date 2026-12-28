@@ -15,11 +15,14 @@ function renderAt(url: string, client: ApiClient = createMockClient()) {
 }
 
 describe("WEB-5: wizard bước 1–3", () => {
-  it("trang chủ là wizard; chỉ một trường thì chọn sẵn, chọn khung và số kỳ rồi sang bước 4", async () => {
+  it("trang chủ bắt đầu ở bước chọn trường ngay cả khi chỉ có một trường", async () => {
     renderAt("/");
-    // Mock chỉ có HUS nên bước 1 đã chọn sẵn và bước 2 hiện ngay.
+    await screen.findByRole("option", { name: /HUS/ });
+    const university = screen.getByRole("combobox", { name: "Trường" });
+    expect(university).toHaveValue("");
+    expect(screen.queryByRole("radio", { name: /Khoa học máy tính và thông tin/ })).toBeNull();
+    await userEvent.selectOptions(university, "HUS");
     const card = await screen.findByRole("radio", { name: /Khoa học máy tính và thông tin/ });
-    expect(screen.getByRole("combobox", { name: "Trường" })).toHaveValue("HUS");
     expect(screen.getByRole("button", { name: /Tiếp tục/ })).toBeDisabled();
 
     await userEvent.click(card);

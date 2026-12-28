@@ -1,25 +1,22 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { ApiError } from "../../api/errors";
 import {
-  WEIGHT_KEYS,
   type Assumption,
   type CourseStatusItem,
   type RecommendationBody,
   type Recommendations,
   type Swap,
-  type WeightKey,
 } from "../../api/schema";
 import { ErrorBanner } from "../../components/ErrorBanner";
 import { IconCheck, IconPlus, IconSearch, IconSliders } from "../../components/Icons";
 import { Prerequisites } from "../../components/Prerequisites";
-import { ReasonList, ScoreCheck, reasonLabel } from "../../components/ReasonList";
-import { vn } from "../../lib/format";
+import { ReasonList } from "../../components/ReasonList";
+import { PriorityOrder, priorityWeights, studentPriorities, type Priority } from "../../components/PriorityOrder";
 import { usePlan } from "../../lib/plan";
 import { StatusBadge, statusLabel } from "../../lib/status";
 import { useApi } from "../../lib/useApi";
 import { useStudent } from "./StudentLayout";
 
-type Weights = Record<WeightKey, number>;
 interface AssumptionDraft {
   course_code: string;
   status: "passed" | "failed";
@@ -42,12 +39,11 @@ export function RecommendationsPage() {
   const courses = status.state === "ok" ? status.data.courses : [];
 
   const [limit, setLimit] = useState("5");
-  const [weights, setWeights] = useState<Weights | null>(null);
+  const [priority, setPriority] = useState<Priority[] | null>(null);
   const [assumptions, setAssumptions] = useState<AssumptionDraft[]>([]);
   const [skip, setSkip] = useState<string[]>([]);
   const [swap, setSwap] = useState<Swap[]>([]);
 
-  const shownWeights: Weights | null = weights ?? (result.state === "ok" ? (result.data.weights as Weights) : null);
 
   function apply(e?: FormEvent) {
     e?.preventDefault();
@@ -66,13 +62,13 @@ export function RecommendationsPage() {
       swap: swap.filter((p) => p.course_code && p.replacement),
     };
     if (term) next.term = term;
-    if (weights) next.weights = weights;
+    if (priority) next.weights = priorityWeights(priority);
     setBody(next);
   }
 
   function reset() {
     setLimit("5");
-    setWeights(null);
+    setPriority(null);
     setAssumptions([]);
     setSkip([]);
     setSwap([]);
@@ -86,35 +82,14 @@ export function RecommendationsPage() {
           <IconSliders />
           <div>
             <h2>Điều chỉnh</h2>
-            <p className="hint">Đổi trọng số hoặc thử giả định rồi bấm Áp dụng.</p>
+            <p className="hint">Sắp xếp thứ tự ưu tiên hoặc thử giả định rồi bấm Áp dụng.</p>
           </div>
         </div>
         <label>
           Số gợi ý (tối đa 20)
           <input type="number" min={1} value={limit} onChange={(e) => setLimit(e.target.value)} />
         </label>
-        <fieldset>
-          <legend>Trọng số</legend>
-          {shownWeights ? (
-            WEIGHT_KEYS.map((k) => (
-              <label key={k} className="slider">
-                <span>
-                  {reasonLabel(k)} <span className="mono">{vn(shownWeights[k] ?? 0, 2)}</span>
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={5}
-                  step={0.25}
-                  value={shownWeights[k] ?? 0}
-                  onChange={(e) => setWeights({ ...shownWeights, [k]: Number(e.target.value) })}
-                />
-              </label>
-            ))
-          ) : (
-            <p className="hint">Đang tải trọng số…</p>
-          )}
-        </fieldset>
+        <PriorityOrder order={priority ?? studentPriorities} onChange={setPriority} />
         <WhatIf
           courses={courses}
           assumptions={assumptions}
@@ -224,25 +199,23 @@ function Results({ data, onSkip }: { data: Recommendations; onSkip: (code: strin
           <p className="muted">Không có môn nào để gợi ý ở học kỳ này.</p>
         ) : (
           // Giữ đúng thứ tự server trả về: thứ tự là một phần của hợp đồng (§3.3).
-          <ol className="recs">
+          <ol className="recs compact-recs">
             {items.map((it) => {
               const inPlan = plan.codes.includes(it.course_code);
               return (
                 <li key={it.course_code} className="rec">
                   <div className="rec-head">
-                    <span className="rank">{it.rank}</span>
                     <div className="rec-title">
                       <strong>{it.course_name}</strong> <span className="mono muted">{it.course_code}</span>
                       <div className="hint">
                         {it.credits} tín chỉ · khối {it.block_code} · <StatusBadge status={it.status} />
                       </div>
                     </div>
-                    <div className="score-box">
-                      <span className="score">{vn(it.score, 4)}</span>
-                      <ScoreCheck reasons={it.reasons ?? []} score={it.score} />
-                    </div>
                   </div>
-                  <ReasonList reasons={it.reasons ?? []} score={it.score} />
+                  <details className="rec-why">
+                    <summary>Vì sao gợi ý môn này</summary>
+                    <ReasonList reasons={it.reasons ?? []} />
+                  </details>
                   <div className="row">
                     <button
                       type="button"
@@ -262,20 +235,6 @@ function Results({ data, onSkip }: { data: Recommendations; onSkip: (code: strin
             })}
           </ol>
         )}
-        <details className="weights-used">
-          <summary>Trọng số server đã dùng</summary>
-          <table className="table">
-            <tbody>
-              {Object.entries(data.weights).map(([k, v]) => (
-                <tr key={k}>
-                  <td>{reasonLabel(k)}</td>
-                  <td className="mono">{k}</td>
-                  <td className="mono">{vn(Number(v), 4)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
       </section>
 
       {/* "Vì sao chưa" lấy từ not_eligible của cùng phản hồi; hợp đồng không có endpoint riêng. */}

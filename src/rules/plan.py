@@ -5,7 +5,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.rules.status import elective_credits_passed, fits_in_block
+from src.rules.status import elective_credits_passed, fits_in_block, improvement_courses
 
 
 def _value(course: Mapping[str, Any] | pd.Series, key: str, default: Any = None) -> Any:
@@ -49,7 +49,8 @@ def plan_total_credits(courses: pd.DataFrame, course_codes: Sequence[str]) -> in
 
 
 def check_plan(repo: Any, student: Mapping[str, Any] | pd.Series,
-               course_codes: Sequence[str], min_credits=None, max_credits=None) -> list[dict[str, Any]]:
+               course_codes: Sequence[str], min_credits=None, max_credits=None, *,
+               allow_improvement: bool = False) -> list[dict[str, Any]]:
     """Return all rule violations for ``course_codes`` in their supplied order.
 
     Prerequisites are checked against courses already passed by the student. Courses in
@@ -61,6 +62,7 @@ def check_plan(repo: Any, student: Mapping[str, Any] | pd.Series,
     courses = repo.curriculum_courses(curriculum_code)
     by_code = {str(row["course_code"]): row for _, row in courses.iterrows()}
     passed = set(student["passed_courses"])
+    improvements = improvement_courses(student) if allow_improvement else set()
     curriculum = repo.curriculum(curriculum_code)
     configured_max = int(curriculum["max_credits_per_term"])
     maximum = max_credits if max_credits is not None else configured_max
@@ -96,7 +98,7 @@ def check_plan(repo: Any, student: Mapping[str, Any] | pd.Series,
         else:
             seen.add(code)
 
-        if code in passed:
+        if code in passed and code not in improvements:
             violations.append((index, "already_passed", {}))
 
         if course is None:

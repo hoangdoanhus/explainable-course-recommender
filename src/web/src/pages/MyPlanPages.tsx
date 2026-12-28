@@ -4,7 +4,10 @@ import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { RecommendationOptions, SavedPlan, UndoInfo } from "../api/v2/types";
 import { ErrorBanner } from "../components/ErrorBanner";
+import { PriorityOrder, priorityWeights, transcriptPriorities, type Priority } from "../components/PriorityOrder";
+import { RepeatCourses } from "../components/RepeatCourses";
 import { useAccount } from "../lib/account";
+import { B1_LABEL, b1Codes, collapseB1 } from "../lib/b1";
 import { useApi } from "../lib/useApi";
 import { Results } from "./TranscriptRecommendationsPage";
 
@@ -22,19 +25,30 @@ function semesterLinks(plans: { semester: number }[], next: number): number[] {
 /** Phần tùy chọn của POST /v2/me/recommendations: khoảng tín chỉ, `skip`, `include` (§6.10, như §6.11 v1). */
 type RecOptions = RecommendationOptions & { skip: string[]; include: string[] };
 
-export function MyRecommendationsPage() {
+export function MyRecommendationsPage({ client }: { client: ApiClient }) {
   const { api, session } = useAccount();
   const [opts, setOpts] = useState<RecOptions>({ skip: [], include: [] });
   const [result, retry] = useApi((s) => api.recommendations(opts, s), [api, JSON.stringify(opts)]);
+  const [progress, retryProgress] = useApi(
+    session?.profile ? (signal) => api.progress(signal) : null, [api, session?.profile],
+  );
+  const [priority, setPriority] = useState<Priority[] | null>(null);
   const [min, setMin] = useState("");
   const [max, setMax] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [overwrite, setOverwrite] = useState<SavedPlan | null>(null);
   const navigate = useNavigate();
+  const curriculum = session?.profile?.curriculum_code;
+  const [catalog] = useApi((signal) => curriculum
+    ? client.curriculumCourses("HUS", curriculum, signal)
+    : Promise.resolve(null), [client, curriculum]);
+  const courses = catalog.state === "ok" ? catalog.data?.courses ?? [] : [];
+  const languages = b1Codes(courses);
+  const names = new Map(courses.map((course) => [course.course_code, course.course_name]));
   if (!session!.profile) return <Navigate to="/tai-khoan" replace />;
   const window = result.state === "ok" ? result.data.credit_window : null;
-  const items = result.state === "ok" ? result.data.items ?? [] : [];
+  const items = result.state === "ok" ? collapseB1(result.data.items ?? [], languages) : [];
 
   // Một mã chỉ nằm ở một trong hai danh sách (§6.11 v1), nên chuyển sang danh sách này thì bỏ khỏi danh sách kia.
   const without = (o: RecOptions, code: string) => ({ ...o, skip: o.skip.filter((c) => c !== code), include: o.include.filter((c) => c !== code) });
@@ -83,20 +97,23 @@ export function MyRecommendationsPage() {
       </div>}
       <form className="credit-form" onSubmit={(e) => {
         e.preventDefault(); setOverwrite(null);
-        setOpts((o) => ({ skip: o.skip, include: o.include, ...(min.trim() ? { min_credits: Number(min) } : {}), ...(max.trim() ? { max_credits: Number(max) } : {}) }));
+        setOpts((o) => ({ skip: o.skip, include: o.include, ...(min.trim() ? { min_credits: Number(min) } : {}), ...(max.trim() ? { max_credits: Number(max) } : {}), ...(priority ? { weights: priorityWeights(priority) } : {}) }));
       }}>
         <label>Tín chỉ tối thiểu<input type="number" min={10} max={40} placeholder={window ? String(window.min_credits) : ""} value={min} onChange={(e) => setMin(e.target.value)} /></label>
         <label>Tín chỉ tối đa<input type="number" min={min ? Number(min) : 10} max={40} placeholder={window ? String(window.max_credits) : ""} value={max} onChange={(e) => setMax(e.target.value)} /></label>
+        <PriorityOrder order={priority ?? transcriptPriorities} onChange={setPriority} />
         <div className="row controls-actions">
           <button className="secondary">Áp dụng</button>
-          <button type="button" className="ghost" onClick={() => { setMin(""); setMax(""); setOverwrite(null); setOpts({ skip: [], include: [] }); }}>Đặt lại</button>
+          <button type="button" className="ghost" onClick={() => { setMin(""); setMax(""); setPriority(null); setOverwrite(null); setOpts({ skip: [], include: [] }); }}>Đặt lại</button>
         </div>
       </form>
     </aside>
     <div className="results">
       {result.state === "loading" && <p role="status">Đang tính gợi ý…</p>}
       {result.state === "error" && <ErrorBanner error={result.error} onRetry={retry} />}
-      {result.state === "ok" && <Results data={result.data} include={opts.include} onSkip={choose("skip")} onInclude={choose("include")} onUnset={unset} />}
+      {result.state === "ok" && <Results repeatCourses={<RepeatCourses progress={progress} retry={retryProgress} languages={languages}
+                include={opts.include} onInclude={choose("include")} onUnset={unset} />}
+        languages={languages} courseNames={names} data={result.data} include={opts.include} onSkip={choose("skip")} onInclude={choose("include")} onUnset={unset} />}
     </div>
   </div>;
 }
@@ -148,6 +165,8 @@ function PlanEditor({ semester, next, client, curriculum }: { semester: number; 
   }, [undo]);
   const seconds = undo ? Math.max(0, Math.ceil((undoDeadline - now) / 1000)) : 0;
   const editable = plan ? plan.editable : semester === next;
+  const languages = b1Codes(catalog.state === "ok" ? catalog.data.courses : []);
+  const hasB1 = codes.some((code) => languages.has(code));
   const byCode = new Map(catalog.state === "ok" ? catalog.data.courses.map((c) => [c.course_code, c]) : []);
   const dirty = JSON.stringify(codes) !== JSON.stringify(plan?.course_codes ?? []) || min !== (plan?.min_credits?.toString() ?? "") || max !== (plan?.max_credits?.toString() ?? "");
   async function operation(action: () => Promise<void>) {
@@ -198,7 +217,7 @@ function PlanEditor({ semester, next, client, curriculum }: { semester: number; 
           <legend>Các môn dự định học</legend>
           {codes.length === 0 && <p className="muted">Chưa có môn nào. Thêm môn ở dưới, hoặc <Link to="/cua-toi/goi-y">lấy danh sách từ trang Gợi ý</Link>.</p>}
           <ul>{codes.map((code) => <li key={code}>
-            <span className="plan-course"><strong>{byCode.get(code)?.course_name ?? code}</strong> <span className="mono muted">{code}</span></span>
+            <span className="plan-course"><strong>{languages.has(code) ? B1_LABEL : byCode.get(code)?.course_name ?? code}</strong>{" "}{!languages.has(code) && <span className="mono muted">{code}</span>}</span>
             <span className="plan-course-credits">{byCode.get(code)?.credits ?? "–"} tín chỉ</span>
             <button type="button" className="ghost small" aria-label={`Bỏ ${code}`} disabled={busy || (!!plan && dirty && plan.course_codes.includes(code))} onClick={() => {
               if (!plan || !plan.course_codes.includes(code)) setCodes((c) => c.filter((x) => x !== code));
@@ -208,7 +227,7 @@ function PlanEditor({ semester, next, client, curriculum }: { semester: number; 
           {dirty && plan && <p className="hint">Lưu các thay đổi trước khi bỏ một môn đã lưu.</p>}
           {editable && <>
             <div className="plan-add"><label>Thêm học phần<select value={add} disabled={catalog.state !== "ok"} onChange={(e) => setAdd(e.target.value)}>
-              <option value="">Chọn môn</option>{catalog.state === "ok" && catalog.data.courses.filter((c) => !codes.includes(c.course_code)).map((c) => <option key={c.course_code} value={c.course_code}>{c.course_name} ({c.course_code})</option>)}
+              <option value="">Chọn môn</option>{catalog.state === "ok" && collapseB1(catalog.data.courses.filter((c) => !codes.includes(c.course_code) && !(hasB1 && languages.has(c.course_code))), languages).map((c) => <option key={c.course_code} value={c.course_code}>{languages.has(c.course_code) ? B1_LABEL : `${c.course_name} (${c.course_code})`}</option>)}
             </select></label>
             <button type="button" className="secondary" disabled={!add || codes.length >= 30} onClick={() => { setCodes((c) => [...c, add]); setAdd(""); }}>Thêm môn</button></div>
             <div className="plan-credits"><label>Tín chỉ tối thiểu<input type="number" min={10} max={40} placeholder="Mặc định" value={min} onChange={(e) => setMin(e.target.value)} /></label>
