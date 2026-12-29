@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import { ApiError, type ApiClient } from "../api/client";
 import type { TranscriptRecommendationBody, TranscriptRecommendations } from "../api/transcript";
+import type { AccountClient } from "../api/v2/types";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { IconSliders } from "../components/Icons";
 import { RepeatCourses } from "../components/RepeatCourses";
@@ -26,8 +27,8 @@ const NOT_SELECTED_LABEL: Record<string, string> = {
 };
 
 /**
- * Bước 6 (WEB-7, #39): gợi ý kỳ kế tiếp cho bảng điểm tự nhập (§6.11). Bảng điểm lấy từ bản nháp
- * của bước 4; màn này chỉ thêm khoảng tín chỉ, trọng số, `skip` và `include`. Mọi thứ hạng, điểm,
+ * Bước 3 (WEB-7, #39): gợi ý kỳ kế tiếp cho bảng điểm tự nhập (§6.11). Bảng điểm lấy từ bản nháp
+ * của bước 1; màn này chỉ thêm khoảng tín chỉ, trọng số, `skip` và `include`. Mọi thứ hạng, điểm,
  * lý do và câu chữ đến từ server.
  */
 export function TranscriptRecommendationsPage({ client }: { client: ApiClient }) {
@@ -45,35 +46,42 @@ export function TranscriptRecommendationsPage({ client }: { client: ApiClient })
   );
 }
 
-function TranscriptRecs({
+export function TranscriptRecs({
   client,
   uni,
   curriculum,
   semesters,
+  accountApi,
+  planAction,
 }: {
   client: ApiClient;
   uni: string;
   curriculum: string;
   semesters: number;
+  accountApi?: AccountClient;
+  planAction?: (data: TranscriptRecommendations, courseCodes: string[], optionsKey: string) => ReactNode;
 }) {
   const [list, retryList] = useApi((s) => client.curriculumCourses(uni, curriculum, s), [client, uni, curriculum]);
-  // Bước 4 chặn dòng thiếu điểm, nhưng vào thẳng /goi-y (URL, nút Back, bản nháp cũ) vẫn gặp được.
+  // Bước 1 chặn dòng thiếu điểm, nhưng vào thẳng /goi-y (URL, nút Back, bản nháp cũ) vẫn gặp được.
   // toBody bỏ qua các dòng đó nên vẫn gợi ý, kèm cảnh báo rõ môn nào bị bỏ và đường về sửa.
   const { transcript, missing } = useMemo(() => {
-    if (list.state !== "ok") return { transcript: null, missing: [] as string[] };
+    if (accountApi || list.state !== "ok") return { transcript: null, missing: [] as string[] };
     const draft = clampDraft(loadDraft(uni, curriculum), semesters);
     return { transcript: toBody(draft, list.data.courses, semesters), missing: incompleteRows(draft) };
-  }, [list, uni, curriculum, semesters]);
+  }, [accountApi, list, uni, curriculum, semesters]);
 
   const [progress, retryProgress] = useApi(
-    transcript ? (signal) => client.transcript(uni, curriculum, transcript.body, signal) : null,
-    [client, uni, curriculum, transcript],
+    accountApi ? (signal) => accountApi.progress(signal)
+      : transcript ? (signal) => client.transcript(uni, curriculum, transcript.body, signal) : null,
+    [accountApi, client, uni, curriculum, semesters, transcript],
   );
 
   const [opts, setOpts] = useState<Options>({ skip: [], include: [] });
+  const optionsKey = JSON.stringify(opts);
   const [result, retry] = useApi(
-    transcript ? (s) => client.recommendTranscript(uni, curriculum, { ...transcript.body, ...opts }, s) : null,
-    [client, uni, curriculum, transcript, JSON.stringify(opts)],
+    accountApi ? (signal) => accountApi.recommendations(opts, signal)
+      : transcript ? (signal) => client.recommendTranscript(uni, curriculum, { ...transcript.body, ...opts }, signal) : null,
+    [accountApi, client, uni, curriculum, semesters, transcript, optionsKey],
   );
 
   const [minCredits, setMinCredits] = useState("");
@@ -118,71 +126,78 @@ function TranscriptRecs({
   const languages = b1Codes(catalog);
   const names = new Map(catalog.map((c) => [c.course_code, languages.has(c.course_code) ? B1_LABEL : c.course_name]));
   const query = choiceQuery({ uni, curriculum, semesters });
+  const back = accountApi ? "/cua-toi" : `/bang-diem${query}`;
+  const summaryLink = accountApi ? "/cua-toi/tien-trinh" : `/tom-tat${query}`;
 
   return (
     <div className="transcript recommendation-step">
       <section className="panel">
         <div className="panel-head">
           <div>
-            <h2>Bước 6 · Gợi ý kỳ tới</h2>
+            <h2>Bước 3 · Gợi ý kỳ tới</h2>
             <p>
               <span className="mono">{curriculum}</span> · đã học {semesters} kỳ
               {transcript && ` · ${transcript.body.results.length} môn trong bảng điểm`}
             </p>
           </div>
           <div className="head-actions">
-            <Link to={`/tom-tat${query}`} className="button-link">Tóm tắt bảng điểm</Link>
-            <Link to={`/bang-diem${query}`} className="button-link">Quay lại sửa bảng điểm</Link>
+            <Link to={summaryLink} className="button-link">Tóm tắt bảng điểm</Link>
+            <Link to={back} className="button-link">Quay lại sửa bảng điểm</Link>
           </div>
         </div>
         {list.state === "error" && <ErrorBanner error={list.error} onRetry={retryList} />}
         {missing.length > 0 && (
           <p className="banner warn" role="status">
             Chưa có điểm cho <span className="mono">{missing.join(", ")}</span> nên các môn này chưa được tính vào
-            bảng điểm gợi ý. <Link to={`/bang-diem${query}`}>Nhập điểm</Link>
+            bảng điểm gợi ý. <Link to={back}>Nhập điểm</Link>
           </p>
         )}
       </section>
 
       <div className="split">
-        <form className="panel controls sticky" onSubmit={apply}>
-          <div className="controls-head">
-            <IconSliders />
-            <h2>Điều chỉnh</h2>
-          </div>
-          <label>
-            Tín chỉ tối thiểu
-            <input
-              type="number"
-              min={10}
-              placeholder="10"
-              value={minCredits}
-              onChange={(e) => setMinCredits(e.target.value)}
-            />
-          </label>
-          <label>
-            Tín chỉ tối đa
-            <input
-              type="number"
-              min={10}
-              placeholder="20"
-              value={maxCredits}
-              onChange={(e) => setMaxCredits(e.target.value)}
-            />
-          </label>
-          <PriorityOrder order={priority ?? transcriptPriorities} onChange={setPriority} />
-          <Chosen title="Chưa học kỳ này" codes={collapseB1(opts.skip.map((course_code) => ({ course_code })), languages).map((c) => c.course_code)}
-            names={names} onRemove={(code) => languages.has(code) ? languages.forEach(unset) : unset(code)} />
-          <Chosen title="Chắc chắn học kỳ này" codes={opts.include} names={names} onRemove={unset} />
-          <div className="row controls-actions">
-            <button type="submit" className="primary">
-              Áp dụng
-            </button>
-            <button type="button" className="secondary" onClick={reset}>
-              Đặt lại
-            </button>
-          </div>
-        </form>
+        <aside className="panel controls sticky">
+          {result.state === "ok" && planAction?.(
+            result.data, collapseB1(result.data.items ?? [], languages).map((course) => course.course_code), optionsKey,
+          )}
+          <form className="recommendation-controls" onSubmit={apply}>
+            <div className="controls-head">
+              <IconSliders />
+              <h2>Điều chỉnh</h2>
+            </div>
+            <label>
+              Tín chỉ tối thiểu
+              <input
+                type="number"
+                min={10}
+                placeholder="10"
+                value={minCredits}
+                onChange={(e) => setMinCredits(e.target.value)}
+              />
+            </label>
+            <label>
+              Tín chỉ tối đa
+              <input
+                type="number"
+                min={10}
+                placeholder="20"
+                value={maxCredits}
+                onChange={(e) => setMaxCredits(e.target.value)}
+              />
+            </label>
+            <PriorityOrder order={priority ?? transcriptPriorities} onChange={setPriority} />
+            <Chosen title="Chưa học kỳ này" codes={collapseB1(opts.skip.map((course_code) => ({ course_code })), languages).map((c) => c.course_code)}
+              names={names} onRemove={(code) => languages.has(code) ? languages.forEach(unset) : unset(code)} />
+            <Chosen title="Chắc chắn học kỳ này" codes={opts.include} names={names} onRemove={unset} />
+            <div className="row controls-actions">
+              <button type="submit" className="primary">
+                Áp dụng
+              </button>
+              <button type="button" className="secondary" onClick={reset}>
+                Đặt lại
+              </button>
+            </div>
+          </form>
+        </aside>
 
         <div className="results">
           {(result.state === "loading" || result.state === "idle") && list.state !== "error" && (
@@ -194,7 +209,7 @@ function TranscriptRecs({
             </div>
           )}
           {result.state === "error" && (
-            <RecsError error={result.error} codes={transcript?.codes ?? []} opts={opts} onRetry={retry} back={query} />
+            <RecsError error={result.error} codes={transcript?.codes ?? []} opts={opts} onRetry={retry} back={back} />
           )}
           {result.state === "ok" && (
             <Results repeatCourses={<RepeatCourses progress={progress} retry={retryProgress} languages={languages}
@@ -272,7 +287,7 @@ function RecsError({
         </ul>
       )}
       {inTranscript && (
-        <Link to={`/bang-diem${back}`} className="button-link">
+        <Link to={back} className="button-link">
           Sửa bảng điểm
         </Link>
       )}

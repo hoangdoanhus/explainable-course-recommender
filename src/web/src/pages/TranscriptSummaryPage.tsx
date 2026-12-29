@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import type { ApiClient } from "../api/client";
+import type { CurriculumDetail } from "../api/schema";
+import type { GraduationCondition } from "../api/v2/types";
 import type { Transcript } from "../api/transcript";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { ProgressBar } from "../components/ProgressBar";
@@ -8,7 +10,7 @@ import { B1_LABEL } from "../lib/b1";
 import { vn } from "../lib/format";
 import { StatusBadge } from "../lib/status";
 import { clampDraft, incompleteRows, loadDraft, toBody } from "../lib/transcriptDraft";
-import { useApi } from "../lib/useApi";
+import { useApi, type Load } from "../lib/useApi";
 import { choiceQuery, isComplete, readChoice } from "../lib/wizard";
 
 export function TranscriptSummaryPage({ client }: { client: ApiClient }) {
@@ -36,8 +38,23 @@ function SummaryPage({ client, uni, curriculum, semesters, initial }: {
     [client, uni, curriculum, semesters, initial, incomplete, draft],
   );
   const [detail] = useApi((signal) => client.curriculum(uni, curriculum, signal), [client, uni, curriculum]);
+  return <SummaryView curriculum={curriculum} semesters={semesters} detail={detail}
+    result={initial ? { state: "ok", data: initial } : result} retry={retry} incomplete={incomplete}
+    back={back} next={`/goi-y${query}`} />;
+}
+
+export function SummaryView({ curriculum, semesters, detail, result, retry, incomplete = false, back, next }: {
+  curriculum: string;
+  semesters: number;
+  detail: Load<CurriculumDetail>;
+  result: Load<Transcript & { graduation_conditions?: GraduationCondition[] }>;
+  retry: () => void;
+  incomplete?: boolean;
+  back: string;
+  next: string;
+}) {
   const [filter, setFilter] = useState("all");
-  const t = initial ?? (result.state === "ok" ? result.data : undefined);
+  const t = result.state === "ok" ? result.data : undefined;
   const blocks = detail.state === "ok" ? detail.data.blocks ?? [] : [];
   const blockNames = new Map(blocks.map((block) => [block.block_code, block.block_name]));
   const recorded = t?.courses.filter((course) => course.last_attempt || course.status === "passed" || course.status === "retake") ?? [];
@@ -49,13 +66,13 @@ function SummaryPage({ client, uni, curriculum, semesters, initial }: {
       <header className="panel summary-header">
         <div className="panel-head">
           <div>
-            <p className="summary-step">Bước 5</p>
+            <p className="summary-step">Bước 2</p>
             <h2 id="summary-title">Tóm tắt bảng điểm</h2>
             <p>{detail.state === "ok" ? detail.data.major_name : curriculum} · Đã học {semesters} kỳ</p>
           </div>
           <div className="head-actions">
             <Link className="button-link" to={back}>Sửa bảng điểm</Link>
-            {t && <Link className="button-link summary-next" to={`/goi-y${query}`}>Bước 6 · Xem gợi ý</Link>}
+            {t && <Link className="button-link summary-next" to={next}>Bước 3 · Xem gợi ý</Link>}
           </div>
         </div>
       </header>
@@ -122,6 +139,24 @@ function SummaryPage({ client, uni, curriculum, semesters, initial }: {
               </li>
             ))}
           </ul>
+        </section>}
+
+        {t.graduation_conditions !== undefined && <section className="panel">
+          <h3>Điều kiện tốt nghiệp ngoài tổng tín chỉ</h3>
+          {t.graduation_conditions.length === 0 ? <p className="muted">Khung này không có điều kiện riêng.</p> : (
+            <ul className="conditions">{t.graduation_conditions.map((condition) => (
+              <li key={condition.block_code} className={condition.met ? "met" : "unmet"}>
+                <div className="condition-head">
+                  <strong>{condition.block_name}</strong>
+                  <span className={`status-tag ${condition.met ? "status-active" : "status-draft"}`}>
+                    {condition.met ? "Đã đạt" : "Chưa đạt"}
+                  </span>
+                </div>
+                <p>{condition.text}</p>
+                {!!condition.missing_courses?.length && <p className="hint">Còn thiếu: {condition.missing_courses.join(", ")}</p>}
+              </li>
+            ))}</ul>
+          )}
         </section>}
 
         <section className="panel">

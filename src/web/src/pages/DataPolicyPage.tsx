@@ -11,7 +11,7 @@ export function DataPolicyPage() {
     <ul className="policy-summary" aria-label="Tóm tắt">
       <li>Dùng thử không cần tài khoản, bảng điểm không được lưu trên máy chủ.</li>
       <li>Tài khoản chỉ cần email và mật khẩu, không hỏi họ tên hay mã sinh viên.</li>
-      <li>Bạn tự tải về hoặc xóa toàn bộ dữ liệu của mình bất cứ lúc nào.</li>
+      <li>Bạn có thể xuất bảng điểm và kế hoạch dưới dạng Excel hoặc xóa tài khoản.</li>
       <li>Dữ liệu không được bán hay chia sẻ cho bên thứ ba.</li>
     </ul>
 
@@ -38,8 +38,9 @@ export function DataPolicyPage() {
       <li>Khi dự án ngừng hoạt động, toàn bộ dữ liệu và bản sao lưu được xóa trong vòng 30 ngày.</li>
     </ul>
 
-    <h3>Tải về và xóa dữ liệu</h3>
-    <p>Bạn có thể xuất bảng điểm dạng JSON ở trang <Link to="/cua-toi">Bảng điểm</Link>, và tải toàn bộ hồ sơ, bảng điểm cùng mọi kế hoạch ở trang <Link to="/tai-khoan">Tài khoản</Link>. Xóa tài khoản cần nhập mật khẩu; thao tác này xóa ngay tài khoản, mọi phiên đăng nhập, hồ sơ, bảng điểm, kế hoạch, lịch sử kế hoạch và các bản ghi đăng nhập của email đó.</p>
+    <h3>Xuất Excel và xóa tài khoản</h3>
+    <p>Bạn có thể xuất bảng điểm và kế hoạch học kỳ dưới dạng Excel từ trang <Link to="/cua-toi">Bảng điểm</Link> và <Link to="/cua-toi/ke-hoach">Kế hoạch</Link>.</p>
+    <p>Để xóa tài khoản, mở trang <Link to="/tai-khoan">Tài khoản</Link> và xác nhận bằng mật khẩu. Thao tác này xóa ngay tài khoản, mọi phiên đăng nhập, hồ sơ, bảng điểm, kế hoạch, lịch sử kế hoạch và các bản ghi đăng nhập của email đó.</p>
 
     <h3>Liên hệ và thay đổi</h3>
     <p>Câu hỏi về dữ liệu xin gửi qua <a href={ISSUES}>trang issue của dự án trên GitHub</a>. Trang này công khai, vì vậy đừng đăng mật khẩu, bảng điểm hay thông tin cá nhân. Khi chính sách thay đổi, nội dung mới và ngày áp dụng sẽ được cập nhật tại đây.</p>

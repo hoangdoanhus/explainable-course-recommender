@@ -64,25 +64,17 @@ describe("WEB-12 saved plans", () => {
     expect(save).toHaveBeenCalledWith(3, expect.objectContaining({ course_codes: ["MAT2505", "MAT2407"], min_credits: 15, max_credits: 20 }));
     expect(await screen.findByText(/Kế hoạch có 17 tín chỉ/)).toBeInTheDocument();
   });
-  it("removes a course and restores it using the server token", async () => {
-    const api = await prepared(); await api.savePlan(3, { course_codes: ["MAT2505", "MAT2407"] });
-    const undo = vi.spyOn(api, "undoPlan"); at("/cua-toi/ke-hoach", api);
-    await userEvent.click(await screen.findByRole("button", { name: "Bỏ MAT2407" }));
-    expect(await screen.findByText(/Đã bỏ môn/)).toBeInTheDocument();
-    expect((await api.plan(3)).course_codes).toEqual(["MAT2505"]);
-    await userEvent.click(screen.getByRole("button", { name: "Hoàn tác" }));
-    await screen.findByText("Đã hoàn tác bỏ môn.");
-    expect(undo).toHaveBeenCalledWith(3, expect.any(String));
-    expect((await api.plan(3)).course_codes).toEqual(["MAT2505", "MAT2407"]);
-  });
-  it("reloads the latest plan on a two-tab version conflict", async () => {
-    const api = await prepared(); await api.savePlan(3, { course_codes: ["MAT2505"] }); at("/cua-toi/ke-hoach", api);
-    await screen.findByRole("button", { name: "Bỏ MAT2505" });
-    await api.savePlan(3, { course_codes: ["MAT2407"], version: 1 });
-    await userEvent.click(screen.getByRole("button", { name: "Lưu kế hoạch" }));
-    await screen.findByText(/Đã tải bản mới nhất/);
-    expect(screen.getByRole("button", { name: "Bỏ MAT2407" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Bỏ MAT2505" })).not.toBeInTheDocument();
+  it("shows saved courses without course or credit editing", async () => {
+    const api = await prepared();
+    await api.savePlan(3, { course_codes: ["MAT2505", "MAT2407"] });
+    at("/cua-toi/ke-hoach", api);
+    expect(await screen.findByText("MAT2505", { selector: ".plan-course .mono" })).toBeInTheDocument();
+    expect(screen.getByText("MAT2407", { selector: ".plan-course .mono" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Thêm môn|Bỏ môn|Bỏ MAT|Hoàn tác/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Chọn môn từ trang Gợi ý" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("spinbutton", { name: /Tín chỉ/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Lưu kế hoạch" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Xuất Excel" })).toBeInTheDocument();
   });
   it("asks before changing a curriculum that owns plans", async () => {
     const api = await prepared(); await api.savePlan(3, { course_codes: ["MAT2505"] }); const change = vi.spyOn(api, "profile");
@@ -98,46 +90,28 @@ describe("WEB-12 saved plans", () => {
     const api = await prepared(); await api.savePlan(3, { course_codes: ["MAT2505"] });
     await api.saveTranscript({ semesters_completed: 3, results: [] });
     const save = vi.spyOn(api, "savePlan"); at("/cua-toi/ke-hoach?ky=3", api);
-    await screen.findByText("Kỳ đã qua, kế hoạch chỉ để xem.");
+    await screen.findByRole("heading", { name: "Kế hoạch học kỳ 3" });
     expect(screen.queryByRole("button", { name: "Lưu kế hoạch" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Bỏ MAT2505" })).toBeDisabled(); expect(save).not.toHaveBeenCalled();
+    expect(screen.getByText("MAT2505", { selector: ".plan-course .mono" })).toBeInTheDocument(); expect(save).not.toHaveBeenCalled();
   });
-  it("exports profile, transcript and plans without browser session storage", async () => {
-    const api = await prepared(); await api.savePlan(3, { course_codes: ["MAT2505"] });
-    const create = vi.fn<(blob: Blob) => string>(() => "blob:test");
-    const createDescriptor = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
-    const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
-    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: create });
-    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    try {
-      at("/tai-khoan", api);
-      await userEvent.click(await screen.findByRole("button", { name: "Tải dữ liệu tài khoản" }));
-      await screen.findByText("Đã tải dữ liệu tài khoản về máy.");
-      const blob = create.mock.calls[0][0] as Blob;
-      const text = await new Promise<string>((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(blob); });
-      const data = JSON.parse(text);
-      expect(data.plans[0].course_codes).toEqual(["MAT2505"]); expect(data.transcript.semesters_completed).toBe(2);
-      expect(text).not.toMatch(/password|cookie|undo_token/i);
-    } finally {
-      if (createDescriptor) Object.defineProperty(URL, "createObjectURL", createDescriptor); else Reflect.deleteProperty(URL, "createObjectURL");
-      if (revokeDescriptor) Object.defineProperty(URL, "revokeObjectURL", revokeDescriptor); else Reflect.deleteProperty(URL, "revokeObjectURL");
-    }
+  it("keeps account deletion available without the combined data download", async () => {
+    at("/tai-khoan", await prepared());
+    await screen.findByRole("heading", { name: "Xóa tài khoản" });
+    expect(screen.queryByRole("button", { name: "Tải dữ liệu tài khoản" })).not.toBeInTheDocument();
   });
-  it("only offers an editor for the next semester when no plan is saved", async () => {
+  it("shows an empty state for semesters without a saved plan", async () => {
     const api = await prepared(); const save = vi.spyOn(api, "savePlan");
     const { unmount } = at("/cua-toi/ke-hoach?ky=9", api);
-    await screen.findByText(/Kỳ 9 chưa tới\. Chỉ lập được kế hoạch cho kỳ kế tiếp \(kỳ 3\)\./);
+    await screen.findByText("Chưa có kế hoạch đã lưu cho kỳ 9.");
     expect(screen.queryByRole("button", { name: "Lưu kế hoạch" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Mở kế hoạch kỳ 3" })[0]).toHaveAttribute("href", "/cua-toi/ke-hoach?ky=3");
     unmount(); at("/cua-toi/ke-hoach?ky=1", api);
-    await screen.findByText(/Kỳ 1 đã qua và không có kế hoạch đã lưu\./);
+    await screen.findByText("Chưa có kế hoạch đã lưu cho kỳ 1.");
     expect(screen.queryByRole("button", { name: "Lưu kế hoạch" })).not.toBeInTheDocument(); expect(save).not.toHaveBeenCalled();
   });
-  it("opens the next semester's editor and lists it among the semester links", async () => {
+  it("opens the next semester and lists it among the semester links", async () => {
     at("/cua-toi/ke-hoach", await prepared());
     await screen.findByRole("heading", { name: "Kế hoạch học kỳ 3" });
-    expect(screen.getByRole("button", { name: "Lưu kế hoạch" })).toBeEnabled();
+    expect(screen.getByText("Chưa có kế hoạch đã lưu cho kỳ 3.")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Kỳ 3 · kỳ tới" })).toHaveAttribute("aria-current", "page");
   });
   it("puts the save action above the explanations and sends skip and include", async () => {

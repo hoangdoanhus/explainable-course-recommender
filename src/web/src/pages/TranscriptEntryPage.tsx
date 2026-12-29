@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError, type ApiClient } from "../api/client";
 import type { CurriculumCourse, TranscriptIn } from "../api/schema";
 import type { TranscriptBody } from "../api/transcript";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { IconSearch } from "../components/Icons";
+import { downloadExcel } from "../lib/downloadExcel";
 import { vn } from "../lib/format";
 import {
   clampDraft,
@@ -53,15 +54,12 @@ export function TranscriptEntry({
   curriculum,
   semesters,
   persistence,
-  semesterControl,
 }: {
   client: ApiClient;
   uni: string;
   curriculum: string;
   semesters: number;
   persistence?: TranscriptPersistence;
-  /** Ô sửa số kỳ của trang tài khoản; luồng dùng thử chọn số kỳ ở bước 3 nên để trống. */
-  semesterControl?: ReactNode;
 }) {
   const [detail, retryDetail] = useApi((s) => client.curriculum(uni, curriculum, s), [client, uni, curriculum]);
   const [list, retryList] = useApi((s) => client.curriculumCourses(uni, curriculum, s), [client, uni, curriculum]);
@@ -191,14 +189,7 @@ export function TranscriptEntry({
     try {
       const { writeTranscriptExcel } = await import("../lib/transcriptExcel");
       const bytes = await writeTranscriptExcel(curriculum, courses, maxScore, template ? {} : draft);
-      const url = URL.createObjectURL(new Blob([bytes], {
-        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      }));
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${template ? "mau-bang-diem" : "bang-diem"}-${curriculum}.xlsx`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 0);
+      downloadExcel(bytes, `${template ? "mau-bang-diem" : "bang-diem"}-${curriculum}.xlsx`);
     } catch {
       setFileError("Không tạo được file Excel. Vui lòng thử lại.");
     } finally {
@@ -249,14 +240,13 @@ export function TranscriptEntry({
       <section className="panel transcript-head">
         <div className="panel-head">
           <div>
-            <h2>{persistence ? "Bảng điểm của tôi" : "Bước 4 · Nhập bảng điểm"}</h2>
+            <h2>Bước 1 · Nhập bảng điểm</h2>
             <p>
               {detail.state === "ok" ? detail.data.major_name : curriculum} · <span className="mono">{curriculum}</span>
-              {!semesterControl && ` · đã học ${semesters} kỳ`}
+              {` · đã học ${semesters} kỳ`}
             </p>
           </div>
           <div className="head-actions">
-            {semesterControl}
             <button type="button" className="secondary small"
               disabled={fileBusy || list.state !== "ok" || maxScore === undefined}
               onClick={() => void exportFile(true)}>

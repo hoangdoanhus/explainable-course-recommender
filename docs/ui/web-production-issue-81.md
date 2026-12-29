@@ -13,7 +13,7 @@
 - `409 plan_version_conflict`: thông báo và tải lại kế hoạch mới nhất. Kế hoạch kỳ cũ chỉ đọc. Lưu tiếp sau một lần bỏ môn làm mất khả năng hoàn tác cũ; server vẫn là nơi quyết định token có hợp lệ hay không.
 - Đổi khung: đọc bảng điểm trước. Bảng điểm còn kết quả thì hỏi xóa bảng điểm (ghi rõ kế hoạch cũng bị xóa), vì API sẽ trả `409 transcript_not_empty`; bảng điểm trống mà có kế hoạch thì hỏi riêng về kế hoạch.
 - `/chinh-sach-du-lieu`: dữ liệu lưu và mục đích, bản ghi đăng nhập với IP đã băm, cookie phiên, nhật ký che email, không gửi dữ liệu cho dịch vụ AI hay bên thứ ba, quyền truy cập, xuất/xóa, liên hệ dự án. Ô đồng ý bắt buộc khi đăng ký; chỉ kiểm ở client, không gửi thêm trường ngoài hợp đồng. Footer ghi đây không phải hệ thống chính thức của trường.
-- `/tai-khoan`: hai cột, khung chương trình bên trái; đổi mật khẩu, tải dữ liệu và xóa tài khoản bên phải. Nút tải dữ liệu xuất JSON gồm email, hồ sơ, bảng điểm và các kế hoạch; không xuất mật khẩu hay cookie.
+- `/tai-khoan`: hai cột, khung chương trình bên trái, đổi mật khẩu và xóa tài khoản bên phải.
 - Phông chữ Be Vietnam Pro và JetBrains Mono đóng gói cùng trang (`@fontsource/*`), không tải từ Google Fonts.
 - Câu chữ: bỏ các câu hiển nhiên, dùng "chọn"/"đánh dấu" thay cho "tick", thông báo lỗi kết nối và lỗi máy chủ viết cho người dùng thay vì cho lập trình viên.
 - `/quan-tri`: chỉ mở giao diện cho admin. Tra email, đặt lại mật khẩu có xác nhận; danh sách khung kèm mã ngành, tổng tín chỉ, trạng thái tiếng Việt (Nháp/Đang dùng/Ngừng dùng) và `student_count`, tải gói mới/thay gói nháp, kích hoạt/ngừng có xác nhận. `curriculum_invalid` hiển thị mọi dòng `details.errors`. Backend vẫn phải kiểm quyền độc lập.

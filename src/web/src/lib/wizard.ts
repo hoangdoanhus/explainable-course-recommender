@@ -3,6 +3,7 @@
 
 /** §6.10: `semesters_completed` trong [0, 12]. */
 export const MAX_SEMESTERS = 12;
+export const SEMESTER_OPTIONS = Array.from({ length: MAX_SEMESTERS + 1 }, (_, index) => index);
 
 export interface WizardChoice {
   uni: string;

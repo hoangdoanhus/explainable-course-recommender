@@ -49,13 +49,36 @@ describe("WEB-9 account flow", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: /Tôi đồng ý/ }));
     await userEvent.click(screen.getByRole("button", { name: "Đăng ký" }));
     await screen.findByRole("heading", { name: "Khung chương trình của tôi" });
+    const school = await screen.findByRole("combobox", { name: "Trường" });
+    expect(school).toHaveValue("");
+    await screen.findByRole("option", { name: /HUS/ });
+    await userEvent.selectOptions(school, "HUS");
     await screen.findByRole("option", { name: new RegExp(CODE) });
     await userEvent.selectOptions(screen.getByLabelText("Chương trình đào tạo"), CODE);
+    expect(screen.getByRole("combobox", { name: "Trường" })).toHaveValue("HUS");
+    expect(screen.getByLabelText("Ngành")).toHaveValue("7480113QTD");
     await userEvent.click(screen.getByRole("button", { name: "Lưu khung chương trình" }));
     await screen.findByText("Đã lưu khung chương trình.");
     await userEvent.click(screen.getAllByRole("link", { name: "Bảng điểm của tôi" })[0]);
+    const semesters = await screen.findByRole("radiogroup", { name: "Số kỳ đã học" });
+    expect(within(semesters).queryByRole("radio", { checked: true })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Lưu bảng điểm" })).not.toBeInTheDocument();
+    await userEvent.click(within(semesters).getByRole("radio", { name: "0" }));
     await screen.findByRole("button", { name: "Lưu bảng điểm" });
     expect((await api.me()).profile?.university_code).toBe("HUS");
+  });
+  it("shows matching programs in account search and selects one without applying it", async () => {
+    const api = await prepared();
+    const save = vi.spyOn(api, "profile");
+    at("/tai-khoan", api);
+    await userEvent.selectOptions(await screen.findByLabelText("Ngành"), "7480113QTD");
+    const search = screen.getByRole("searchbox", { name: "Tìm theo tên ngành" });
+    await userEvent.type(search, "du lieu khoa hoc");
+    const results = screen.getByRole("list", { name: "Kết quả tìm ngành" });
+    await userEvent.click(within(results).getByRole("button", { name: /Khoa học dữ liệu/ }));
+    expect(screen.getByLabelText("Chương trình đào tạo")).toHaveValue("HUS-7460108-2022");
+    await userEvent.type(search, "{Enter}");
+    expect(save).not.toHaveBeenCalled();
   });
   it("401 on protected route returns to the same internal path after login", async () => {
     const api = await prepared(); await api.logout(); at("/cua-toi/tien-trinh?view=blocks", api);
@@ -63,7 +86,7 @@ describe("WEB-9 account flow", () => {
     expect(screen.getByTestId("location")).toHaveTextContent("/dang-nhap?next=");
     await userEvent.type(screen.getByLabelText("Mật khẩu"), credentials.password);
     await userEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
-    await screen.findByRole("heading", { name: "Tiến trình học tập" });
+    await screen.findByRole("heading", { name: "Tóm tắt bảng điểm" });
     expect(screen.getByTestId("location")).toHaveTextContent("/cua-toi/tien-trinh?view=blocks");
   });
   it("does not delete without an explicit password form submit", async () => {
@@ -148,8 +171,8 @@ describe("WEB-10 saved transcript", () => {
   });
   it("progress renders GPA,blocks and supplementary-skills condition separately", async () => {
     const api = await prepared(); at("/cua-toi/tien-trinh", api);
-    await screen.findByRole("heading", { name: "Tiến trình học tập" });
-    expect(screen.getByRole("progressbar", { name: "Tín chỉ tốt nghiệp đã hoàn thành" })).toHaveAttribute("aria-valuemax", "129");
+    await screen.findByRole("heading", { name: "Tóm tắt bảng điểm" });
+    expect(await screen.findByRole("progressbar", { name: "Tín chỉ tích lũy" })).toHaveAttribute("aria-valuemax", "129");
     expect(screen.getByRole("heading", { name: "Điều kiện tốt nghiệp ngoài tổng tín chỉ" })).toBeInTheDocument();
     expect(screen.getByText(/Còn thiếu: HUS1012/)).toBeInTheDocument();
   });

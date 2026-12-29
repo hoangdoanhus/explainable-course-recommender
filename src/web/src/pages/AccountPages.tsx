@@ -5,12 +5,14 @@ import { ApiError } from "../api/errors";
 import type { Profile, ProfileIn, SavedTranscript } from "../api/v2/types";
 import { CurriculumPicker } from "../components/CurriculumPicker";
 import { ErrorBanner } from "../components/ErrorBanner";
-import { ProgressBar } from "../components/ProgressBar";
+import { SemesterPicker } from "../components/SemesterPicker";
+import { UniversitySelect } from "../components/UniversitySelect";
 import { safeReturnTo, useAccount } from "../lib/account";
-import { vn } from "../lib/format";
 import { fromBody, incompleteRows, toBody } from "../lib/transcriptDraft";
 import { useApi } from "../lib/useApi";
+import { MAX_SEMESTERS } from "../lib/wizard";
 import { TranscriptEntry } from "./TranscriptEntryPage";
+import { SummaryView } from "./TranscriptSummaryPage";
 
 function FieldError({ error, field }: { error: unknown; field: string }) {
   const message = error instanceof ApiError ? error.fieldErrors[field] : undefined;
@@ -44,7 +46,10 @@ export function LoginPage({ register = false }: { register?: boolean }) {
       <FieldError error={error} field="email" />
       <label>Mật khẩu<input type="password" autoComplete={register ? "new-password" : "current-password"} minLength={8} maxLength={128} required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       <FieldError error={error} field="password" />
-      {register && <label className="policy-consent"><input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />Tôi đồng ý với <Link to="/chinh-sach-du-lieu" target="_blank" rel="noopener noreferrer">chính sách dữ liệu</Link>.</label>}
+      {register && <label className="policy-consent">
+        <input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+        <span>Tôi đồng ý với <Link to="/chinh-sach-du-lieu" target="_blank" rel="noopener noreferrer">chính sách dữ liệu</Link>.</span>
+      </label>}
       {error !== null && <ErrorBanner error={error} />}
       {error instanceof ApiError && error.code === "too_many_attempts" && typeof error.details.retry_after_seconds === "number" && <p>Thử lại sau khoảng {error.details.retry_after_seconds} giây.</p>}
       <button className="primary" disabled={busy}>{busy ? "Đang xử lý…" : register ? "Đăng ký" : "Đăng nhập"}</button>
@@ -57,7 +62,12 @@ export function LoginPage({ register = false }: { register?: boolean }) {
 export function AccountPage({ client }: { client: ApiClient }) {
   const { api, session, refresh, clear } = useAccount();
   const profile = session!.profile;
-  const [catalog, retry] = useApi((signal) => client.curricula("HUS", signal), [client]);
+  const [uni, setUni] = useState(profile?.university_code ?? "");
+  const [universities, retryUniversities] = useApi(async (signal) => {
+    const schools = await client.universities(signal);
+    return schools.filter((school) => school.university_code === "HUS");
+  }, [client]);
+  const [catalog, retry] = useApi(uni ? (signal) => client.curricula(uni, signal) : null, [client, uni]);
   const [curriculum, setCurriculum] = useState(profile?.curriculum_code ?? "");
   const [cohort, setCohort] = useState(profile?.cohort_year?.toString() ?? "");
   const [error, setError] = useState<unknown>(null);
@@ -76,6 +86,7 @@ export function AccountPage({ client }: { client: ApiClient }) {
   }
   async function choose(event: FormEvent) {
     event.preventDefault();
+    if (!curriculum) return;
     const body: ProfileIn = { curriculum_code: curriculum, ...(cohort ? { cohort_year: Number(cohort) } : {}) };
     if (profile && body.curriculum_code !== profile.curriculum_code) {
       await operation(async () => {
@@ -95,14 +106,6 @@ export function AccountPage({ client }: { client: ApiClient }) {
       try { await api.profile(body); await refresh(); setMessage("Đã lưu khung chương trình."); }
       catch (e) { if (e instanceof ApiError && e.code === "transcript_not_empty") setPending(body); throw e; }
   }
-  const exportData = () => void operation(async () => {
-    const account = await api.me();
-    const transcript = account.profile ? await api.transcript() : null;
-    const plans = account.profile ? ((await api.plans()).plans ?? []) : [];
-    const url = URL.createObjectURL(new Blob([JSON.stringify({ ...account, transcript, plans }, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a"); link.href = url; link.download = "du-lieu-tai-khoan.json"; link.click(); URL.revokeObjectURL(url);
-    setMessage("Đã tải dữ liệu tài khoản về máy.");
-  });
   return <div className="account-page">
     <header className="page-head">
       <div><h2>Tài khoản</h2><p className="muted">{session!.user.email}</p></div>
@@ -113,15 +116,28 @@ export function AccountPage({ client }: { client: ApiClient }) {
     <div className="account-grid">
       <section className="panel account-form">
         <h3>Khung chương trình của tôi</h3>
-        {!profile && <p className="banner info">Chọn khung chương trình để bắt đầu nhập bảng điểm.</p>}
+        {!profile && <p className="banner info">Chọn trường và khung chương trình để bắt đầu nhập bảng điểm.</p>}
+        {universities.state === "error" && <ErrorBanner error={universities.error} onRetry={retryUniversities} />}
         {catalog.state === "error" && <ErrorBanner error={catalog.error} onRetry={retry} />}
-        {(catalog.state === "idle" || catalog.state === "loading") && <p role="status">Đang tải danh sách khung…</p>}
+        {catalog.state === "loading" && <p role="status">Đang tải danh sách khung…</p>}
         <form onSubmit={(e) => void choose(e)}>
-          {catalog.state === "ok" && <CurriculumPicker curricula={catalog.data.filter((c) => c.university_code === "HUS")} value={curriculum} onChange={setCurriculum} />}
+          <label>Trường
+            <UniversitySelect universities={universities} value={uni} onChange={(code) => {
+              setUni(code);
+              setCurriculum("");
+            }} />
+          </label>
+          {uni && catalog.state === "ok" && <CurriculumPicker key={uni}
+            curricula={catalog.data.filter((item) => item.university_code === uni)} value={curriculum}
+            onChange={(code) => {
+              const selected = catalog.data.find((item) => item.curriculum_code === code);
+              if (selected) setUni(selected.university_code);
+              setCurriculum(code);
+            }} />}
           <FieldError error={error} field="curriculum_code" />
           <label>Khóa nhập học (không bắt buộc)<input type="number" min={2000} max={2100} step={1} placeholder="Ví dụ: 2022" value={cohort} onChange={(e) => setCohort(e.target.value)} /></label>
           <FieldError error={error} field="cohort_year" />
-          <button className="primary" disabled={busy || catalog.state !== "ok"}>Lưu khung chương trình</button>
+          <button className="primary" disabled={busy || !curriculum || catalog.state !== "ok"}>Lưu khung chương trình</button>
         </form>
         {confirmedProfile && <div role="alertdialog" aria-label="Đổi khung và xóa kế hoạch" className="confirm-box">
           <p>Đổi khung sẽ xóa mọi kế hoạch học kỳ đã lưu.</p>
@@ -132,7 +148,7 @@ export function AccountPage({ client }: { client: ApiClient }) {
         </div>}
         {pending && <div role="alertdialog" aria-label="Đổi khung và xóa bảng điểm" className="confirm-box">
           <h4>Bảng điểm hiện tại thuộc khung cũ</h4>
-          <p>Đổi khung sẽ xóa bảng điểm và mọi kế hoạch học kỳ. Nếu cần giữ lại, hãy xuất file JSON ở trang Bảng điểm trước.</p>
+          <p>Đổi khung sẽ xóa bảng điểm và mọi kế hoạch học kỳ. Nếu cần giữ lại, hãy xuất Excel từ trang Bảng điểm và Kế hoạch trước.</p>
           <div className="row">
             <button className="danger" disabled={busy} onClick={() => void operation(async () => {
               await api.saveTranscript({ semesters_completed: profile?.semesters_completed ?? 0, results: [] });
@@ -155,11 +171,6 @@ export function AccountPage({ client }: { client: ApiClient }) {
             <FieldError error={error} field="new_password" />
             <button className="secondary" disabled={busy}>Đổi mật khẩu</button>
           </form>
-        </section>
-        <section className="panel account-form">
-          <h3>Dữ liệu của bạn</h3>
-          <p className="muted">Tải về một file JSON gồm hồ sơ, bảng điểm và mọi kế hoạch học kỳ. Xem thêm ở <Link to="/chinh-sach-du-lieu">chính sách dữ liệu</Link>.</p>
-          <button className="secondary" disabled={busy} onClick={exportData}>Tải dữ liệu tài khoản</button>
         </section>
         <section className="panel account-form danger-zone">
           <h3>Xóa tài khoản</h3>
@@ -191,11 +202,13 @@ function SavedTranscript({ client, profile }: { client: ApiClient; profile: Prof
   const [stored, retry] = useApi((signal) => api.transcript(signal), [api, profile.curriculum_code]);
   if (stored.state === "error") return <ErrorBanner error={stored.error} onRetry={retry} />;
   if (stored.state !== "ok") return <p role="status">Đang tải bảng điểm đã lưu…</p>;
-  return <SavedEditor key={profile.curriculum_code} client={client} stored={stored.data} refresh={refresh} />;
+  return <SavedEditor key={profile.curriculum_code} client={client} stored={stored.data} uni={profile.university_code} refresh={refresh} />;
 }
-function SavedEditor({ client, stored, refresh }: { client: ApiClient; stored: SavedTranscript; refresh(): Promise<void> }) {
+function SavedEditor({ client, stored, uni, refresh }: { client: ApiClient; stored: SavedTranscript; uni: string; refresh(): Promise<void> }) {
   const { api } = useAccount();
-  const [semesters, setSemesters] = useState(stored.semesters_completed);
+  const [semesters, setSemesters] = useState<number | null>(
+    stored.updated_at || (stored.results ?? []).length > 0 ? stored.semesters_completed : null,
+  );
   const [initial, setInitial] = useState(stored);
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
@@ -204,7 +217,7 @@ function SavedEditor({ client, stored, refresh }: { client: ApiClient; stored: S
   const [legacy, setLegacy] = useState(() => {
     if (stored.updated_at || (stored.results ?? []).length) return null;
     try {
-      const raw = localStorage.getItem(`ai07.transcript.HUS.${stored.curriculum_code}`);
+      const raw = localStorage.getItem(`ai07.transcript.${uni}.${stored.curriculum_code}`);
       const parsed = raw ? fromBody(JSON.parse(raw)) : null;
       return parsed && Object.keys(parsed.draft).length ? parsed : null;
     } catch { return null; }
@@ -215,14 +228,14 @@ function SavedEditor({ client, stored, refresh }: { client: ApiClient; stored: S
       <h3>Trình duyệt này còn một bản nháp bảng điểm</h3>
       <p>Bản nháp có {Object.keys(legacy.draft).length} môn của khung này và chưa được lưu lên tài khoản. Chỉ đưa lên nếu đây là bảng điểm của bạn.</p>
       <button disabled={busy} onClick={() => {
-        if (!Number.isInteger(legacy.semesters) || legacy.semesters < 0 || legacy.semesters > 12 || incompleteRows(legacy.draft).length) {
+        if (!Number.isInteger(legacy.semesters) || legacy.semesters < 0 || legacy.semesters > MAX_SEMESTERS || incompleteRows(legacy.draft).length) {
           setError(new Error("Bản nháp chưa đủ điểm hoặc số kỳ chưa hợp lệ. Hãy hoàn thiện trong chế độ tự nhập trước.")); return;
         }
         setBusy(true); setError(null);
         const body = toBody(legacy.draft, [], legacy.semesters).body;
         api.saveTranscript(body).then(async (saved) => {
           setInitial(saved); setSemesters(saved.semesters_completed); setRevision((n) => n + 1);
-          try { localStorage.removeItem(`ai07.transcript.HUS.${stored.curriculum_code}`); } catch { /* Browser storage may be unavailable. */ }
+          try { localStorage.removeItem(`ai07.transcript.${uni}.${stored.curriculum_code}`); } catch { /* Browser storage may be unavailable. */ }
           setLegacy(null); setNotice("Đã đưa bản nháp lên tài khoản."); await refresh();
         }).catch(setError).finally(() => setBusy(false));
       }}>Đưa bản nháp lên tài khoản</button>
@@ -230,76 +243,30 @@ function SavedEditor({ client, stored, refresh }: { client: ApiClient; stored: S
     </section>}
     {notice && <p role="status" className="banner info">{notice}</p>}
     {error !== null && <ErrorBanner error={error} />}
-    <TranscriptEntry key={revision} client={client} uni="HUS" curriculum={stored.curriculum_code} semesters={semesters} semesterControl={
-      <label className="semester-input">Số kỳ đã học xong<input aria-label="Số kỳ đã hoàn thành trên tài khoản" type="number" min={0} max={12} step={1} value={semesters} onChange={(e) => {
-        const value = Number(e.target.value); if (Number.isInteger(value) && value >= 0 && value <= 12) setSemesters(value);
-      }} /></label>
-    } persistence={{
-      initial,
-      save: async (body) => {
-        await api.saveTranscript(body); await refresh();
-      },
-    }} />
+    <section className="panel account-semesters" aria-labelledby="account-semesters-title">
+      <h2 id="account-semesters-title">Bạn đã học xong bao nhiêu học kỳ?</h2>
+      <p className="hint">Chọn 0 nếu bạn chưa học xong kỳ nào.</p>
+      <SemesterPicker value={semesters} onChange={setSemesters} />
+    </section>
+    {semesters !== null && <TranscriptEntry key={revision} client={client} uni={uni}
+      curriculum={stored.curriculum_code} semesters={semesters} persistence={{
+        initial,
+        save: async (body) => {
+          await api.saveTranscript(body);
+          await refresh();
+        },
+      }} />}
   </>;
 }
 
 export function MyProgressPage({ client }: { client: ApiClient }) {
   const { api, session } = useAccount();
-  const code = session!.profile?.curriculum_code;
-  const [result, retry] = useApi((signal) => api.progress(signal), [api]);
-  // Tiến trình chỉ trả mã khối; tên khối lấy từ khung chương trình. Chưa tải được thì vẫn hiện mã.
-  const [detail] = useApi(code ? (signal) => client.curriculum("HUS", code, signal) : null, [client, code]);
-  if (!session!.profile) return <Navigate to="/tai-khoan" replace />;
-  if (result.state === "error") return <ErrorBanner error={result.error} onRetry={retry} />;
-  if (result.state !== "ok") return <p role="status">Đang tải tiến trình…</p>;
-  const data = result.data;
-  const names = new Map(detail.state === "ok" ? (detail.data.blocks ?? []).map((b) => [b.block_code, b.block_name]) : []);
-  const pct = data.total_credits > 0 ? Math.min(100, Math.round((data.credits_earned / data.total_credits) * 100)) : 0;
-  const conditions = data.graduation_conditions ?? [];
-  const unmet = conditions.filter((c) => !c.met).length;
-  const outstanding = data.outstanding_courses ?? [];
-  return <div className="account-page">
-    <section className="panel">
-      <div className="panel-head">
-        <div><h2>Tiến trình học tập</h2>{detail.state === "ok" && <p className="muted">{detail.data.major_name}</p>}</div>
-        <Link className="button-link" to="/cua-toi/goi-y">Xem gợi ý kỳ {data.target_semester}</Link>
-      </div>
-      <div className="progress-overview">
-        <div className="ring" style={{ ["--pct" as string]: pct }} aria-hidden="true">
-          <span className="ring-value">{pct}%</span><span className="ring-label">tín chỉ</span>
-        </div>
-        <dl className="stat-grid">
-          <div className="stat"><dt>Tín chỉ đã tích lũy</dt><dd>{data.credits_earned} / {data.total_credits}</dd></div>
-          <div className="stat"><dt>GPA</dt><dd>{data.gpa == null ? "Chưa có điểm" : vn(data.gpa, 2)}</dd></div>
-          <div className={outstanding.length ? "stat stat-warn" : "stat"}><dt>Môn đang nợ</dt><dd>{outstanding.length}</dd></div>
-          <div className={unmet ? "stat stat-warn" : "stat"}><dt>Điều kiện chưa đạt</dt><dd>{unmet}</dd></div>
-        </dl>
-      </div>
-      <ProgressBar value={data.credits_earned} max={data.total_credits} label="Tín chỉ tốt nghiệp đã hoàn thành" />
-      {outstanding.length > 0 && <p className="banner warn">Môn đang nợ: <span className="mono">{outstanding.join(", ")}</span></p>}
-    </section>
-    <div className="progress-columns">
-      <section className="panel">
-        <h3>Tiến độ theo khối</h3>
-        <ul className="block-bars">{(data.blocks ?? []).map((block) => {
-          const name = names.get(block.block_code) ?? block.block_code;
-          return <li key={block.block_code} className={block.earned_credits >= block.required_credits ? "done" : undefined}>
-            <div className="block-bar-head"><span>{name}</span><span className="mono">{block.earned_credits}/{block.required_credits}</span></div>
-            <ProgressBar value={Math.min(block.earned_credits, block.required_credits)} max={block.required_credits} label={name} />
-            {!block.counts_toward_total && <small className="muted">Điều kiện riêng, không cộng vào tổng tín chỉ</small>}
-          </li>;
-        })}</ul>
-      </section>
-      <section className="panel">
-        <h3>Điều kiện tốt nghiệp ngoài tổng tín chỉ</h3>
-        {conditions.length === 0 ? <p className="muted">Khung này không có điều kiện riêng.</p> :
-          <ul className="conditions">{conditions.map((condition) => <li key={condition.block_code} className={condition.met ? "met" : "unmet"}>
-            <div className="condition-head"><strong>{condition.block_name}</strong>
-              <span className={`status-tag ${condition.met ? "status-active" : "status-draft"}`}>{condition.met ? "Đã đạt" : "Chưa đạt"}</span></div>
-            <p>{condition.text}</p>
-            {condition.missing_courses && condition.missing_courses.length > 0 && <p className="hint">Còn thiếu: {condition.missing_courses.join(", ")}</p>}
-          </li>)}</ul>}
-      </section>
-    </div>
-  </div>;
+  const profile = session?.profile;
+  const [result, retry] = useApi(profile ? (signal) => api.progress(signal) : null,
+    [api, profile?.curriculum_code, profile?.semesters_completed]);
+  const [detail] = useApi(profile ? (signal) => client.curriculum(profile.university_code, profile.curriculum_code, signal) : null,
+    [client, profile?.university_code, profile?.curriculum_code]);
+  if (!profile) return <Navigate to="/tai-khoan" replace />;
+  return <SummaryView curriculum={profile.curriculum_code} semesters={profile.semesters_completed}
+    detail={detail} result={result} retry={retry} back="/cua-toi" next="/cua-toi/goi-y" />;
 }

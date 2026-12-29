@@ -157,7 +157,7 @@ describe("WEB-6: nhập bảng điểm", () => {
     expect(within(summary).getAllByText("MAT2505")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Xem tóm tắt" })).toBeNull();
     expect(summary).toHaveTextContent("Môn cần học lại");
-    expect(summary).toHaveTextContent("Bước 6 · Xem gợi ý");
+    expect(summary).toHaveTextContent("Bước 3 · Xem gợi ý");
   });
 
   it("lỗi 422 đánh dấu đúng ô theo details.fields (results[1].score là dòng thứ hai)", async () => {

@@ -3,14 +3,14 @@ import type { ApiClient } from "../api/client";
 import { CurriculumPicker } from "../components/CurriculumPicker";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { IconArrowRight } from "../components/Icons";
+import { SemesterPicker } from "../components/SemesterPicker";
+import { UniversitySelect } from "../components/UniversitySelect";
 import { useApi } from "../lib/useApi";
-import { MAX_SEMESTERS, choiceQuery, isComplete, readChoice, type WizardChoice } from "../lib/wizard";
-
-const SEMESTER_OPTIONS = Array.from({ length: MAX_SEMESTERS + 1 }, (_, i) => i);
+import { choiceQuery, isComplete, readChoice, type WizardChoice } from "../lib/wizard";
 
 /**
  * WEB-5 (#39): trang chủ là wizard để sinh viên tự nhập bảng điểm.
- * Bước 1 chọn trường, bước 2 chọn khung, bước 3 số kỳ đã học; bước 4 ở /bang-diem.
+ * Chọn trường, khung chương trình và số kỳ trước khi nhập bảng điểm tại /bang-diem.
  * Không lưu gì lên server: lựa chọn nằm trên URL.
  */
 export function TranscriptWizardPage({ client }: { client: ApiClient }) {
@@ -41,14 +41,14 @@ export function TranscriptWizardPage({ client }: { client: ApiClient }) {
           Nhập bảng điểm theo khung chương trình của bạn để nhận danh sách học phần cho kỳ tới, kèm lý do cho từng môn.
           Không cần tài khoản; bảng điểm không được lưu trên máy chủ.
         </p>
-        <ol className="wizard-steps" aria-label="Các bước">
-          {["Chọn trường", "Chọn khung chương trình", "Số kỳ đã học", "Nhập bảng điểm"].map((label, i) => (
+        <ol className="wizard-steps" aria-label="Chuẩn bị bảng điểm">
+          {["Chọn trường", "Chọn khung chương trình", "Số kỳ đã học"].map((label, i) => (
             <li
               key={label}
               className={i + 1 < step ? "done" : i + 1 === step ? "current" : undefined}
               aria-current={i + 1 === step ? "step" : undefined}
             >
-              <span className="wizard-dot">{i + 1}</span>
+              <span className="wizard-dot" aria-hidden="true">{i + 1 < step ? "✓" : ""}</span>
               {label}
             </li>
           ))}
@@ -56,36 +56,22 @@ export function TranscriptWizardPage({ client }: { client: ApiClient }) {
       </section>
 
       <section className="panel wizard-card">
-        {/* Bước 1 */}
         <fieldset className="wizard-field">
           <legend>
-            <span className="wizard-num">1</span> Trường
+            Trường
           </legend>
           {universities.state === "error" && <ErrorBanner error={universities.error} onRetry={retryUniversities} />}
           {universities.state === "ok" && universities.data.length === 0 && (
             <p className="muted">Hệ thống chưa có trường nào.</p>
           )}
-          <select
-            aria-label="Trường"
-            value={uni}
-            disabled={universities.state !== "ok" || universities.data.length === 0}
-            onChange={(e) => update({ uni: e.target.value, curriculum: "", semesters: null })}
-          >
-            <option value="">{universities.state === "loading" ? "Đang tải…" : "Chọn trường"}</option>
-            {universities.state === "ok" &&
-              universities.data.map((u) => (
-                <option key={u.university_code} value={u.university_code}>
-                  {u.name} ({u.university_code})
-                </option>
-              ))}
-          </select>
+          <UniversitySelect universities={universities} value={uni}
+            onChange={(code) => update({ uni: code, curriculum: "", semesters: null })} />
         </fieldset>
 
-        {/* Bước 2 */}
         {uni && (
           <fieldset className="wizard-field">
             <legend>
-              <span className="wizard-num">2</span> Khung chương trình
+              Khung chương trình
             </legend>
             {curricula.state === "loading" && <p className="muted">Đang tải khung chương trình…</p>}
             {curricula.state === "error" && <ErrorBanner error={curricula.error} onRetry={retryCurricula} />}
@@ -93,8 +79,11 @@ export function TranscriptWizardPage({ client }: { client: ApiClient }) {
               <p className="muted">Trường này chưa có khung chương trình nào.</p>
             )}
             {curricula.state === "ok" && curricula.data.length > 0 && (
-              <CurriculumPicker cards curricula={curricula.data} value={curriculum}
-                onChange={(code) => update({ uni, curriculum: code, semesters })} />
+              <CurriculumPicker key={uni} cards curricula={curricula.data} value={curriculum}
+                onChange={(code) => {
+                  const selected = curricula.data.find((item) => item.curriculum_code === code);
+                  update({ uni: selected?.university_code ?? uni, curriculum: code, semesters });
+                }} />
             )}
             {curriculum && curricula.state === "ok" && !chosenCurriculum && (
               <p className="banner warn">Không có khung {curriculum} ở trường này, hãy chọn lại.</p>
@@ -102,29 +91,15 @@ export function TranscriptWizardPage({ client }: { client: ApiClient }) {
           </fieldset>
         )}
 
-        {/* Bước 3 */}
         {chosenCurriculum && (
           <fieldset className="wizard-field">
             <legend>
-              <span className="wizard-num">3</span> Bạn đã học xong bao nhiêu kỳ?
+              Bạn đã học xong bao nhiêu kỳ?
             </legend>
             <p className="hint">
               Chọn 0 nếu bạn mới vào trường. Khung này có {chosenCurriculum.standard_semesters} kỳ chuẩn.
             </p>
-            <div className="semester-grid" role="radiogroup" aria-label="Số kỳ đã học">
-              {SEMESTER_OPTIONS.map((n) => (
-                <label key={n} className="semester-chip">
-                  <input
-                    type="radio"
-                    name="semesters"
-                    value={n}
-                    checked={semesters === n}
-                    onChange={() => update({ uni, curriculum, semesters: n })}
-                  />
-                  <span>{n}</span>
-                </label>
-              ))}
-            </div>
+            <SemesterPicker value={semesters} onChange={(count) => update({ uni, curriculum, semesters: count })} />
           </fieldset>
         )}
 
@@ -134,7 +109,7 @@ export function TranscriptWizardPage({ client }: { client: ApiClient }) {
           disabled={!ready}
           onClick={() => navigate(`/bang-diem${choiceQuery(choice)}`)}
         >
-          Tiếp tục: nhập bảng điểm <IconArrowRight />
+          Bước 1 · Nhập bảng điểm <IconArrowRight />
         </button>
         {!import.meta.env.PROD && <p className="hint wizard-alt">
           Chỉ muốn xem thử? <Link to="/students">Dùng sinh viên mẫu</Link>
